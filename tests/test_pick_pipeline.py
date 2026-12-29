@@ -8,6 +8,7 @@ from rm65_mvp.config import SPAWN_X, SPAWN_Y
 from rm65_mvp.hal import MuJoCoArmBackend
 from rm65_mvp.kinematics import ArmKinematics
 from rm65_mvp.pick_pipeline import PickAndPlaceRunner, is_cylinder_in_place_box
+from scripts.run_demo import build_summary
 
 
 class TestPickPipeline(unittest.TestCase):
@@ -48,6 +49,14 @@ class TestPickPipeline(unittest.TestCase):
         self.assertGreaterEqual(
             successes, 9, f"Expected >=9/10 successes, got {successes}/10"
         )
+
+    def test_build_summary_produces_strict_json_when_no_detections(self):
+        import json
+        records = [{"episode": 0, "localization_error_mm": None, "success": False}]
+        summary = build_summary(episodes=1, successes=0, records=records)
+        self.assertIsNone(summary["mean_localization_error_mm"])
+        encoded = json.dumps(summary, allow_nan=False)
+        self.assertIn('"mean_localization_error_mm": null', encoded)
 
 
 if __name__ == "__main__":

@@ -40,6 +40,24 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def build_summary(episodes: int, successes: int, records: list[dict]) -> dict:
+    valid_errs = [
+        float(r["localization_error_mm"])
+        for r in records
+        if r.get("localization_error_mm") is not None
+    ]
+    mean_err = (
+        round(sum(valid_errs) / len(valid_errs), 3) if valid_errs else None
+    )
+    return {
+        "episodes": episodes,
+        "successes": successes,
+        "success_rate": round(successes / max(1, episodes), 4),
+        "mean_localization_error_mm": mean_err,
+        "records": records,
+    }
+
+
 def main() -> int:
     args = _parse_args()
     if not args.gui:
@@ -130,31 +148,20 @@ def main() -> int:
                 f"loc_err={err_str} in_box={in_box} status={'PASS' if ep_ok else 'FAIL'} ({res.reason})"
             )
 
-        summary = {
-            "episodes": args.episodes,
-            "successes": successes,
-            "success_rate": round(successes / max(1, args.episodes), 4),
-            "mean_localization_error_mm": round(
-                float(
-                    np.mean(
-                        [
-                            r["localization_error_mm"]
-                            for r in records
-                            if r["localization_error_mm"] is not None
-                        ]
-                    )
-                ),
-                3,
-            ),
-            "records": records,
-        }
+        summary = build_summary(args.episodes, successes, records)
         summary_path = args.output_dir / "summary.json"
         summary_path.write_text(
-            json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
+            json.dumps(summary, indent=2, ensure_ascii=False, allow_nan=False),
+            encoding="utf-8",
+        )
+        mean_err_str = (
+            f"{summary['mean_localization_error_mm']:.2f} mm"
+            if summary["mean_localization_error_mm"] is not None
+            else "N/A"
         )
         print(
             f"\nSummary: {successes}/{args.episodes} ({summary['success_rate'] * 100:.1f}%) "
-            f"| mean_loc_err={summary['mean_localization_error_mm']:.2f} mm "
+            f"| mean_loc_err={mean_err_str} "
             f"| outputs saved to {args.output_dir}"
         )
         return 0 if successes >= int(np.ceil(0.8 * args.episodes)) else 1
