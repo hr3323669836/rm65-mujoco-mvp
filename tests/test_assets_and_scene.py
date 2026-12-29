@@ -9,10 +9,13 @@ from rm65_mvp.config import (
     ARM_ONLY_XML,
     ARUCO_MARKER_SIZE,
     ARUCO_WHITE_PAD,
+    ARUCO_WORLD_XY,
     ASSETS_DIR,
+    CHESSBOARD_SIZE,
     JOINT_LOWER,
     JOINT_UPPER,
     SCENE_XML,
+    WORKMAT_HALF_EXTENT,
     WRIST_CAM_HEIGHT,
     WRIST_CAM_WIDTH,
 )
@@ -65,8 +68,19 @@ class TestAssetsAndScene(unittest.TestCase):
         cyl_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "target_cylinder")
         self.assertGreaterEqual(cyl_id, 0)
 
+        self.assertAlmostEqual(CHESSBOARD_SIZE, 0.300, places=6)
+        self.assertAlmostEqual(WORKMAT_HALF_EXTENT, 0.170, places=6)
         self.assertAlmostEqual(ARUCO_MARKER_SIZE, 0.015, places=6)
         self.assertAlmostEqual(ARUCO_WHITE_PAD, 0.002, places=6)
+        self.assertEqual(
+            ARUCO_WORLD_XY,
+            {
+                0: (0.4945, 0.1595),
+                1: (0.4945, -0.1595),
+                2: (0.1755, -0.1595),
+                3: (0.1755, 0.1595),
+            },
+        )
 
         renderer = mujoco.Renderer(model, height=WRIST_CAM_HEIGHT, width=WRIST_CAM_WIDTH)
         renderer.update_scene(data, camera="wrist_cam")

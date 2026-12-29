@@ -20,6 +20,7 @@ from rm65_mvp.config import (
     ARUCO_WHITE_PAD,
     ARUCO_WORLD_XY,
     ASSETS_DIR,
+    CHESSBOARD_SIZE,
     CYLINDER_HEIGHT,
     CYLINDER_MASS,
     CYLINDER_RADIUS,
@@ -65,12 +66,12 @@ def copy_meshes(meshes_dir: Path) -> None:
 
 
 def generate_workmat_texture(texture_path: Path) -> None:
-    """Render a 2160x2160 (6 px/mm) PNG with a 15x15 Gomoku board and 4 corner 15 mm ArUco markers."""
+    """Render a 2040x2040 (6 px/mm) PNG: 300x300 mm 15x15 Gomoku board with 4 outer-corner 15 mm ArUco markers."""
     texture_path.parent.mkdir(parents=True, exist_ok=True)
-    img_px = 2160  # exact 6 px/mm -> 15 mm marker = 90 px (15 px per DICT_4X4_50 bit cell)
-    span_m = 2.0 * WORKMAT_HALF_EXTENT  # 0.360 m
-    x_min = WORKMAT_CENTER_XY[0] - WORKMAT_HALF_EXTENT  # 0.160
-    y_max = WORKMAT_CENTER_XY[1] + WORKMAT_HALF_EXTENT  # +0.180
+    span_m = 2.0 * WORKMAT_HALF_EXTENT  # 0.340 m
+    img_px = int(round(span_m * 6000))  # 2040 px -> exact 6 px/mm (15 mm marker = 90 px = 15 px/bit)
+    x_min = WORKMAT_CENTER_XY[0] - WORKMAT_HALF_EXTENT
+    y_max = WORKMAT_CENTER_XY[1] + WORKMAT_HALF_EXTENT
 
     def world_to_px(wx: float, wy: float) -> tuple[int, int]:
         col = int(round((wx - x_min) / span_m * img_px))
@@ -81,32 +82,9 @@ def generate_workmat_texture(texture_path: Path) -> None:
     bgr = np.full((img_px, img_px, 3), (142, 188, 218), dtype=np.uint8)
 
     # Outer subtle border
-    cv2.rectangle(bgr, (8, 8), (img_px - 9, img_px - 9), (95, 130, 160), 3)
+    cv2.rectangle(bgr, (3, 3), (img_px - 4, img_px - 4), (95, 130, 160), 2)
 
-    # 15x15 Gomoku grid centered on workmat: 14 intervals x 16 mm = 224 mm
-    grid_step_m = 0.016
-    half_board_m = 7 * grid_step_m  # 0.112 m
-    cx, cy = WORKMAT_CENTER_XY
-    line_color = (55, 75, 95)
-
-    for i in range(15):
-        offset = -half_board_m + i * grid_step_m
-        p1 = world_to_px(cx - half_board_m, cy + offset)
-        p2 = world_to_px(cx + half_board_m, cy + offset)
-        cv2.line(bgr, p1, p2, line_color, 2, cv2.LINE_AA)
-
-        q1 = world_to_px(cx + offset, cy - half_board_m)
-        q2 = world_to_px(cx + offset, cy + half_board_m)
-        cv2.line(bgr, q1, q2, line_color, 2, cv2.LINE_AA)
-
-    # Standard 15x15 Gomoku star points (3, 7, 11 in 0-indexed intersections)
-    for ix in (3, 7, 11):
-        for iy in (3, 7, 11):
-            sx = cx - half_board_m + ix * grid_step_m
-            sy = cy - half_board_m + iy * grid_step_m
-            cv2.circle(bgr, world_to_px(sx, sy), 5, line_color, -1, cv2.LINE_AA)
-
-    # 4 corner ArUco markers (DICT_4X4_50, 15 mm marker + 2 mm white margin each side)
+    # 1. Draw 4 outer-corner ArUco markers first (strictly outside the +/-150 mm chessboard corners)
     aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
     marker_px = int(round(ARUCO_MARKER_SIZE / span_m * img_px))
     pad_px = int(round(ARUCO_WHITE_PAD / span_m * img_px))
@@ -128,6 +106,29 @@ def generate_workmat_texture(texture_path: Path) -> None:
             v_c - half_m : v_c + half_m,
             u_c - half_m : u_c + half_m,
         ] = marker_bgr
+
+    # 2. Draw 300x300 mm 15x15 Gomoku grid filling 100% of the inner usable area (zero blank margin)
+    half_board_m = 0.5 * CHESSBOARD_SIZE  # 0.150 m
+    grid_step_m = CHESSBOARD_SIZE / 14.0  # 21.42857 mm per interval
+    cx, cy = WORKMAT_CENTER_XY
+    line_color = (55, 75, 95)
+
+    for i in range(15):
+        offset = -half_board_m + i * grid_step_m
+        p1 = world_to_px(cx - half_board_m, cy + offset)
+        p2 = world_to_px(cx + half_board_m, cy + offset)
+        cv2.line(bgr, p1, p2, line_color, 2, cv2.LINE_AA)
+
+        q1 = world_to_px(cx + offset, cy - half_board_m)
+        q2 = world_to_px(cx + offset, cy + half_board_m)
+        cv2.line(bgr, q1, q2, line_color, 2, cv2.LINE_AA)
+
+    # Standard 15x15 Gomoku star points (3, 7, 11 in 0-indexed intersections)
+    for ix in (3, 7, 11):
+        for iy in (3, 7, 11):
+            sx = cx - half_board_m + ix * grid_step_m
+            sy = cy - half_board_m + iy * grid_step_m
+            cv2.circle(bgr, world_to_px(sx, sy), 6, line_color, -1, cv2.LINE_AA)
 
     cv2.imwrite(str(texture_path), bgr)
 
