@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from rm65_mvp.config import (
+    ARUCO_MARKER_SIZE,
     ARUCO_WORLD_XY,
     CYLINDER_HEIGHT,
     SAFE_PICK_X,
@@ -15,9 +16,6 @@ from rm65_mvp.config import (
     WORKMAT_HALF_EXTENT,
     Z_MAT,
 )
-
-_ARUCO_HALF_SIZE_M: float = 0.022  # 44 mm marker side length -> +/- 22 mm corners
-
 
 @dataclass
 class DetectionResult:
@@ -39,6 +37,7 @@ def detect_aruco_homography(
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
     params = cv2.aruco.DetectorParameters()
     params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+    params.minMarkerPerimeterRate = 0.015
     detector = cv2.aruco.ArucoDetector(dictionary, params)
     corners_list, ids, _ = detector.detectMarkers(gray)
 
@@ -50,11 +49,12 @@ def detect_aruco_homography(
     dst_pts: list[list[float]] = []
 
     # Corner offsets matching generate_workmat_texture (TL, TR, BR, BL in texture space)
+    half_s = 0.5 * ARUCO_MARKER_SIZE
     corner_offsets = (
-        (-_ARUCO_HALF_SIZE_M, +_ARUCO_HALF_SIZE_M),
-        (+_ARUCO_HALF_SIZE_M, +_ARUCO_HALF_SIZE_M),
-        (+_ARUCO_HALF_SIZE_M, -_ARUCO_HALF_SIZE_M),
-        (-_ARUCO_HALF_SIZE_M, -_ARUCO_HALF_SIZE_M),
+        (-half_s, +half_s),
+        (+half_s, +half_s),
+        (+half_s, -half_s),
+        (-half_s, -half_s),
     )
 
     for c_arr, raw_id in zip(corners_list, ids.flatten()):

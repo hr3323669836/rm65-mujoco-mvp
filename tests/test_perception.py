@@ -4,7 +4,13 @@ os.environ.setdefault("MUJOCO_GL", "egl")
 import unittest
 import numpy as np
 
-from rm65_mvp.config import OVERVIEW_TCP_POS, R_DOWN
+from rm65_mvp.config import (
+    ARUCO_MARKER_SIZE,
+    OVERVIEW_TCP_POS,
+    R_DOWN,
+    WRIST_CAM_HEIGHT,
+    WRIST_CAM_WIDTH,
+)
 from rm65_mvp.hal import MuJoCoArmBackend
 from rm65_mvp.kinematics import ArmKinematics
 from rm65_mvp.perception import (
@@ -35,6 +41,7 @@ class TestPerception(unittest.TestCase):
         np.testing.assert_allclose(recovered, true_xy, atol=1e-6)
 
     def test_rendered_localization_center_quadrants_and_edge_parallax(self):
+        self.assertAlmostEqual(ARUCO_MARKER_SIZE, 0.015, places=6)
         for target_xy in [(0.34, 0.00), (0.40, 0.08), (0.42, -0.10), (0.25, -0.09)]:
             self.backend.reset_scene(q_init=self.q_ov, cylinder_xy=target_xy)
             self.backend.set_gripper(0.060, hold_sec=0.05)
@@ -61,7 +68,7 @@ class TestPerception(unittest.TestCase):
         self.assertFalse(det_empty.ok)
 
         det_blank = locate_cylinder_from_wrist_frame(
-            np.zeros((480, 640, 3), dtype=np.uint8), cam_pos
+            np.zeros((WRIST_CAM_HEIGHT, WRIST_CAM_WIDTH, 3), dtype=np.uint8), cam_pos
         )
         self.assertFalse(det_blank.ok)
 

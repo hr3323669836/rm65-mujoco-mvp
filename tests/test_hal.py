@@ -35,7 +35,7 @@ class TestMuJoCoHAL(unittest.TestCase):
 
         self.backend.set_gripper(0.060)
         rgb = self.backend.capture_wrist_rgb()
-        self.assertEqual(rgb.shape, (480, 640, 3))
+        self.assertEqual(rgb.shape, (720, 960, 3))
         self.assertEqual(rgb.dtype, np.uint8)
 
         cam_pos, _ = self.backend.get_camera_pose_from_fk()

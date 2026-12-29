@@ -4,7 +4,7 @@
 
   <visual>
     <headlight ambient="0.45 0.45 0.45" diffuse="0.55 0.55 0.55" specular="0.1 0.1 0.1"/>
-    <global offwidth="640" offheight="480"/>
+    <global offwidth="960" offheight="720"/>
   </visual>
 
   <asset>

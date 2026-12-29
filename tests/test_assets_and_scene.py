@@ -7,10 +7,14 @@ import numpy as np
 
 from rm65_mvp.config import (
     ARM_ONLY_XML,
+    ARUCO_MARKER_SIZE,
+    ARUCO_WHITE_PAD,
     ASSETS_DIR,
     JOINT_LOWER,
     JOINT_UPPER,
     SCENE_XML,
+    WRIST_CAM_HEIGHT,
+    WRIST_CAM_WIDTH,
 )
 from scripts.build_assets import build_all_assets
 
@@ -61,11 +65,14 @@ class TestAssetsAndScene(unittest.TestCase):
         cyl_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "target_cylinder")
         self.assertGreaterEqual(cyl_id, 0)
 
-        renderer = mujoco.Renderer(model, height=480, width=640)
+        self.assertAlmostEqual(ARUCO_MARKER_SIZE, 0.015, places=6)
+        self.assertAlmostEqual(ARUCO_WHITE_PAD, 0.002, places=6)
+
+        renderer = mujoco.Renderer(model, height=WRIST_CAM_HEIGHT, width=WRIST_CAM_WIDTH)
         renderer.update_scene(data, camera="wrist_cam")
         rgb = renderer.render()
         renderer.close()
-        self.assertEqual(rgb.shape, (480, 640, 3))
+        self.assertEqual(rgb.shape, (720, 960, 3))
         self.assertGreater(int(rgb.max()), 30)
 
 

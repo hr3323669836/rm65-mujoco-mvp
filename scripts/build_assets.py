@@ -4,12 +4,20 @@ from __future__ import annotations
 
 from pathlib import Path
 import shutil
+import sys
+
+_ROOT = Path(__file__).resolve().parent.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
 import cv2
 import numpy as np
 from scipy.spatial.transform import Rotation
 
 from rm65_mvp.config import (
     ARM_ONLY_XML,
+    ARUCO_MARKER_SIZE,
+    ARUCO_WHITE_PAD,
     ARUCO_WORLD_XY,
     ASSETS_DIR,
     CYLINDER_HEIGHT,
@@ -24,7 +32,9 @@ from rm65_mvp.config import (
     WORKMAT_CENTER_XY,
     WORKMAT_HALF_EXTENT,
     WRIST_CAM_FOVY_DEG,
+    WRIST_CAM_HEIGHT,
     WRIST_CAM_LOCAL_POS,
+    WRIST_CAM_WIDTH,
 )
 
 MESH_FILES: tuple[str, ...] = (
@@ -55,9 +65,9 @@ def copy_meshes(meshes_dir: Path) -> None:
 
 
 def generate_workmat_texture(texture_path: Path) -> None:
-    """Render a 1200x1200 PNG with a 15x15 Gomoku board and 4 corner ArUco markers."""
+    """Render a 2160x2160 (6 px/mm) PNG with a 15x15 Gomoku board and 4 corner 15 mm ArUco markers."""
     texture_path.parent.mkdir(parents=True, exist_ok=True)
-    img_px = 1200
+    img_px = 2160  # exact 6 px/mm -> 15 mm marker = 90 px (15 px per DICT_4X4_50 bit cell)
     span_m = 2.0 * WORKMAT_HALF_EXTENT  # 0.360 m
     x_min = WORKMAT_CENTER_XY[0] - WORKMAT_HALF_EXTENT  # 0.160
     y_max = WORKMAT_CENTER_XY[1] + WORKMAT_HALF_EXTENT  # +0.180
@@ -96,10 +106,10 @@ def generate_workmat_texture(texture_path: Path) -> None:
             sy = cy - half_board_m + iy * grid_step_m
             cv2.circle(bgr, world_to_px(sx, sy), 5, line_color, -1, cv2.LINE_AA)
 
-    # 4 corner ArUco markers (DICT_4X4_50, 44 mm marker + 6 mm white margin each side)
+    # 4 corner ArUco markers (DICT_4X4_50, 15 mm marker + 2 mm white margin each side)
     aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
-    marker_px = int(round(0.044 / span_m * img_px))
-    pad_px = int(round(0.006 / span_m * img_px))
+    marker_px = int(round(ARUCO_MARKER_SIZE / span_m * img_px))
+    pad_px = int(round(ARUCO_WHITE_PAD / span_m * img_px))
 
     for marker_id, (mx, my) in ARUCO_WORLD_XY.items():
         u_c, v_c = world_to_px(mx, my)
@@ -228,7 +238,7 @@ def write_scene_xml(xml_path: Path) -> None:
 
   <visual>
     <headlight ambient="0.45 0.45 0.45" diffuse="0.55 0.55 0.55" specular="0.1 0.1 0.1"/>
-    <global offwidth="640" offheight="480"/>
+    <global offwidth="{WRIST_CAM_WIDTH}" offheight="{WRIST_CAM_HEIGHT}"/>
   </visual>
 
   <asset>

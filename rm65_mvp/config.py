@@ -46,12 +46,16 @@ PLACE_BOX_CENTER_XY: tuple[float, float] = (0.300, -0.270)
 BOX_HIGH_Z: float = 0.160
 BOX_RELEASE_Z: float = 0.085
 
-# 4-corner ArUco (DICT_4X4_50) world centers on workmat surface (Z = Z_MAT)
+# 4-corner 15 mm ArUco (DICT_4X4_50) world centers on workmat surface (Z = Z_MAT)
+# Marker black square = 15 mm + 2 mm white margin -> 19x19 mm patch, inset 13.5 mm from mat edge,
+# leaving a 314x314 mm unobstructed central workspace (exceeding the 300x300 mm protocol sorting area).
+ARUCO_MARKER_SIZE: float = 0.015
+ARUCO_WHITE_PAD: float = 0.002
 ARUCO_WORLD_XY: dict[int, tuple[float, float]] = {
-    0: (0.485, 0.145),
-    1: (0.485, -0.145),
-    2: (0.195, -0.145),
-    3: (0.195, 0.145),
+    0: (0.5065, 0.1665),
+    1: (0.5065, -0.1665),
+    2: (0.1735, -0.1665),
+    3: (0.1735, 0.1665),
 }
 
 # Guarded workspace bounds and randomized evaluation spawn range
@@ -64,7 +68,7 @@ SPAWN_Y: tuple[float, float] = (-0.110, 0.110)
 TCP_SITE_LOCAL_POS: tuple[float, float, float] = (0.000, 0.000, 0.080)
 WRIST_CAM_LOCAL_POS: tuple[float, float, float] = (0.060, 0.000, 0.035)
 WRIST_CAM_FOVY_DEG: float = 78.0
-WRIST_CAM_WIDTH: int = 640
-WRIST_CAM_HEIGHT: int = 480
+WRIST_CAM_WIDTH: int = 960
+WRIST_CAM_HEIGHT: int = 720
 GRIPPER_MAX_OPENING: float = 0.060
 GRIPPER_CLOSE_TARGET: float = 0.016
