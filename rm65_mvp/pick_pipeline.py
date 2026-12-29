@@ -88,8 +88,8 @@ class PickAndPlaceRunner:
 
         # 2. DETECT (purely from wrist RGB + joint-encoder FK camera pose)
         rgb = self._backend.capture_wrist_rgb()
-        cam_pos, _ = self._backend.get_camera_pose_from_fk()
-        det = locate_cylinder_from_wrist_frame(rgb, cam_pos)
+        cam_pos, cam_rot = self._backend.get_camera_pose_from_fk()
+        det = locate_cylinder_from_wrist_frame(rgb, cam_pos, cam_rot)
         if not det.ok or det.xy_world is None:
             return PickEpisodeResult(
                 False,

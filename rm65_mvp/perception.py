@@ -1,4 +1,4 @@
-"""2D wrist-camera perception: 4-corner ArUco homography, red cylinder top-cap detection, and parallax correction."""
+"""2D wrist-camera perception: 4-corner 6 mm circular dot homography, red cylinder top-cap detection, and parallax correction."""
 
 from __future__ import annotations
 
@@ -7,15 +7,15 @@ import cv2
 import numpy as np
 
 from rm65_mvp.config import (
-    ARUCO_MARKER_SIZE,
-    ARUCO_WORLD_XY,
     CYLINDER_HEIGHT,
+    FIDUCIAL_WORLD_XY,
     SAFE_PICK_X,
     SAFE_PICK_Y,
     WORKMAT_CENTER_XY,
     WORKMAT_HALF_EXTENT,
     Z_MAT,
 )
+
 
 @dataclass
 class DetectionResult:
@@ -28,53 +28,126 @@ class DetectionResult:
     annotated_bgr: np.ndarray
 
 
-def detect_aruco_homography(
+def detect_fiducial_homography(
     rgb_img: np.ndarray,
-    marker_world_xy: dict[int, tuple[float, float]] = ARUCO_WORLD_XY,
+    cam_rot_world: np.ndarray | None = None,
+    marker_world_xy: dict[int, tuple[float, float]] = FIDUCIAL_WORLD_XY,
 ) -> tuple[np.ndarray | None, dict[int, np.ndarray], float]:
-    """Detect 4 corner ArUco markers and compute pixel->workmat-plane homography H."""
+    """Detect 4 corner 6 mm bullseye circular dots, resolve IDs via FK camera orientation, and fit homography H."""
     gray = cv2.cvtColor(rgb_img, cv2.COLOR_RGB2GRAY)
-    dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
-    params = cv2.aruco.DetectorParameters()
-    params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
-    params.minMarkerPerimeterRate = 0.015
-    detector = cv2.aruco.ArucoDetector(dictionary, params)
-    corners_list, ids, _ = detector.detectMarkers(gray)
+    hsv = cv2.cvtColor(rgb_img, cv2.COLOR_RGB2HSV)
+    gray_f = gray.astype(np.float64)
+    sat_f = hsv[:, :, 1].astype(np.float64)
+    h_img, w_img = gray.shape
+
+    dark_mask = np.where(gray < 95, 255, 0).astype(np.uint8)
+    contours, _ = cv2.findContours(dark_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+
+    candidates: list[tuple[float, float, float]] = []  # (contrast, u_sub, v_sub)
+    for cnt in contours:
+        area = float(cv2.contourArea(cnt))
+        if not (14.0 <= area <= 350.0):
+            continue
+        perim = float(cv2.arcLength(cnt, True))
+        if perim <= 1e-3:
+            continue
+        circularity = float(4.0 * np.pi * area / (perim * perim))
+        if circularity < 0.68:
+            continue
+
+        m = cv2.moments(cnt)
+        if m["m00"] <= 1e-5:
+            continue
+        u0 = float(m["m10"] / m["m00"])
+        v0 = float(m["m01"] / m["m00"])
+        r_eq = max(2.2, float(np.sqrt(area / np.pi)))
+
+        win_r = int(np.ceil(2.1 * r_eq)) + 2
+        x0, x1 = max(0, int(np.floor(u0)) - win_r), min(w_img, int(np.ceil(u0)) + win_r + 1)
+        y0, y1 = max(0, int(np.floor(v0)) - win_r), min(h_img, int(np.ceil(v0)) + win_r + 1)
+        if (x1 - x0) < 7 or (y1 - y0) < 7:
+            continue
+
+        uu, vv = np.meshgrid(
+            np.arange(x0, x1, dtype=np.float64),
+            np.arange(y0, y1, dtype=np.float64),
+        )
+        dist = np.hypot(uu - u0, vv - v0)
+        g_patch = gray_f[y0:y1, x0:x1]
+        s_patch = sat_f[y0:y1, x0:x1]
+
+        core_sel = dist <= 0.75 * r_eq
+        ring_sel = (dist >= 1.25 * r_eq) & (dist <= 1.90 * r_eq)
+        if np.count_nonzero(core_sel) < 3 or np.count_nonzero(ring_sel) < 10:
+            continue
+
+        core_med = float(np.median(g_patch[core_sel]))
+        ring_med = float(np.median(g_patch[ring_sel]))
+        ring_sat = float(np.median(s_patch[ring_sel]))
+        contrast = ring_med - core_med
+
+        # Bullseye white-ring gate rejects star points, grid intersections, and robot shadows
+        if core_med > 75.0 or ring_med < 200.0 or contrast < 130.0 or ring_sat > 45.0:
+            continue
+
+        # Squared contrast-weighted sub-pixel centroid inside the circular dot
+        sub_sel = dist <= 1.30 * r_eq
+        baseline = ring_med - 25.0
+        weights = np.where(sub_sel, np.clip(baseline - g_patch, 0.0, None) ** 2, 0.0)
+        w_sum = float(np.sum(weights))
+        if w_sum <= 1e-6:
+            continue
+        u_sub = float(np.sum(weights * uu) / w_sum)
+        v_sub = float(np.sum(weights * vv) / w_sum)
+        candidates.append((contrast, u_sub, v_sub))
 
     centers_px: dict[int, np.ndarray] = {}
-    if ids is None:
+    if len(candidates) < 4:
         return None, centers_px, float("inf")
 
-    src_pts: list[list[float]] = []
-    dst_pts: list[list[float]] = []
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    pts_px = np.array([[c[1], c[2]] for c in candidates[:4]], dtype=np.float64)
 
-    # Corner offsets matching generate_workmat_texture (TL, TR, BR, BL in texture space)
-    half_s = 0.5 * ARUCO_MARKER_SIZE
-    corner_offsets = (
-        (-half_s, +half_s),
-        (+half_s, +half_s),
-        (+half_s, -half_s),
-        (-half_s, -half_s),
+    # Resolve unencoded 4-corner IDs via camera world orientation (defaults to standard overview I_3)
+    R_cam = (
+        np.eye(3, dtype=np.float64)
+        if cam_rot_world is None
+        else np.asarray(cam_rot_world, dtype=np.float64).reshape(3, 3)
     )
+    uv_mean = pts_px.mean(axis=0)
+    cx_w, cy_w = WORKMAT_CENTER_XY
+    expected_dirs: dict[int, np.ndarray] = {}
+    for mid, (mx, my) in marker_world_xy.items():
+        vec = np.array([mx - cx_w, my - cy_w], dtype=np.float64)
+        expected_dirs[mid] = vec / np.linalg.norm(vec)
 
-    for c_arr, raw_id in zip(corners_list, ids.flatten()):
-        mid = int(raw_id)
-        if mid not in marker_world_xy:
-            continue
-        pts4 = c_arr.reshape(4, 2).astype(np.float64)
-        centers_px[mid] = pts4.mean(axis=0)
-        mx, my = marker_world_xy[mid]
-        for k in range(4):
-            dx, dy = corner_offsets[k]
-            src_pts.append([float(pts4[k, 0]), float(pts4[k, 1])])
-            dst_pts.append([mx + dx, my + dy])
+    for u_pt, v_pt in pts_px:
+        du = float(u_pt - uv_mean[0])
+        dv = float(v_pt - uv_mean[1])
+        v_cam = np.array([du, -dv, 0.0], dtype=np.float64)
+        v_world_xy = (R_cam @ v_cam)[:2]
+        nrm = float(np.linalg.norm(v_world_xy))
+        if nrm <= 1e-6:
+            return None, {}, float("inf")
+        v_dir = v_world_xy / nrm
+
+        best_id = max(expected_dirs.keys(), key=lambda mid: float(np.dot(v_dir, expected_dirs[mid])))
+        best_cos = float(np.dot(v_dir, expected_dirs[best_id]))
+        if best_cos < 0.80 or best_id in centers_px:
+            return None, centers_px, float("inf")
+        centers_px[best_id] = np.array([u_pt, v_pt], dtype=np.float64)
 
     required_ids = sorted(marker_world_xy.keys())
     if sorted(centers_px.keys()) != required_ids:
         return None, centers_px, float("inf")
 
-    src = np.asarray(src_pts, dtype=np.float64)
-    dst = np.asarray(dst_pts, dtype=np.float64)
+    # Verify clockwise/counter-clockwise convex quadrilateral order [ID3, ID0, ID1, ID2]
+    quad_px = np.array([centers_px[3], centers_px[0], centers_px[1], centers_px[2]], dtype=np.float32)
+    if not cv2.isContourConvex(np.round(quad_px).astype(np.int32)):
+        return None, centers_px, float("inf")
+
+    src = np.array([centers_px[mid] for mid in required_ids], dtype=np.float64)
+    dst = np.array([marker_world_xy[mid] for mid in required_ids], dtype=np.float64)
     H, _ = cv2.findHomography(src, dst, method=0)
     if H is None:
         return None, centers_px, float("inf")
@@ -82,10 +155,11 @@ def detect_aruco_homography(
     H_inv = np.linalg.inv(H)
     proj_px = cv2.perspectiveTransform(dst.reshape(-1, 1, 2), H_inv).reshape(-1, 2)
     rmse_px = float(np.sqrt(np.mean(np.sum((proj_px - src) ** 2, axis=1))))
-    if rmse_px > 2.5:
-        return None, centers_px, rmse_px
-
     return H, centers_px, rmse_px
+
+
+# Backward-compatible alias
+detect_aruco_homography = detect_fiducial_homography
 
 
 def compensate_cylinder_parallax(
@@ -128,7 +202,6 @@ def detect_red_cylinder_pixel(
     if blob_area < 120.0:
         return None, None, f"red blob too small ({blob_area:.1f} px^2)"
 
-    # Isolate the upward-facing top disk from darker oblique side-wall shading via V-channel
     blob_only = np.zeros_like(red_mask)
     cv2.drawContours(blob_only, [best_cnt], -1, 255, thickness=cv2.FILLED)
     v_chan = hsv[:, :, 2]
@@ -162,8 +235,14 @@ def detect_red_cylinder_pixel(
     if perim <= 1e-3:
         return None, None, "degenerate contour perimeter"
     circularity = float(4.0 * np.pi * area / (perim * perim))
-    if circularity < 0.65:
-        return None, None, f"contour circularity too low ({circularity:.2f})"
+    _, r_enc = cv2.minEnclosingCircle(chosen_cnt)
+    fill_ratio = float(area / max(1e-5, np.pi * r_enc * r_enc))
+    if circularity < 0.68 or fill_ratio < 0.75:
+        return (
+            None,
+            None,
+            f"contour shape rejected (circ={circularity:.2f}, fill={fill_ratio:.2f})",
+        )
 
     moments = cv2.moments(chosen_cnt)
     if moments["m00"] <= 1e-5:
@@ -176,19 +255,20 @@ def detect_red_cylinder_pixel(
 def locate_cylinder_from_wrist_frame(
     rgb_img: np.ndarray,
     cam_pos_world: np.ndarray,
+    cam_rot_world: np.ndarray | None = None,
 ) -> DetectionResult:
-    """Full 2D-to-3D tabletop cylinder localization from a single wrist RGB image."""
+    """Full 2D-to-3D tabletop cylinder localization using 4 corner 6 mm circular dots."""
     annotated = cv2.cvtColor(rgb_img, cv2.COLOR_RGB2BGR)
-    H, centers_px, rmse_px = detect_aruco_homography(rgb_img)
+    H, centers_px, rmse_px = detect_fiducial_homography(rgb_img, cam_rot_world=cam_rot_world)
     detected_ids = sorted(centers_px.keys())
 
     for mid, uv in centers_px.items():
         pt = (int(round(uv[0])), int(round(uv[1])))
-        cv2.circle(annotated, pt, 5, (255, 200, 0), -1, cv2.LINE_AA)
+        cv2.circle(annotated, pt, 7, (255, 210, 0), 2, cv2.LINE_AA)
         cv2.putText(
             annotated,
-            f"ID{mid}",
-            (pt[0] + 6, pt[1] - 6),
+            f"P{mid}",
+            (pt[0] + 8, pt[1] - 6),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.45,
             (255, 220, 0),
@@ -199,7 +279,7 @@ def locate_cylinder_from_wrist_frame(
     if H is None:
         return DetectionResult(
             ok=False,
-            reason=f"ArUco homography failed (ids={detected_ids}, rmse={rmse_px:.2f}px)",
+            reason=f"Corner dot homography failed (ids={detected_ids}, rmse={rmse_px:.2f}px)",
             xy_world=None,
             xy_apparent=None,
             pixel_uv=None,
@@ -207,9 +287,10 @@ def locate_cylinder_from_wrist_frame(
             annotated_bgr=annotated,
         )
 
-    # Project outer workmat polygon into image to build clean ROI mask
     cx, cy = WORKMAT_CENTER_XY
-    he = WORKMAT_HALF_EXTENT
+    # Include +40 mm perspective margin around workmat so 40 mm tall cylinders near the edge
+    # are segmented whole (never half-clipped by the mat border) before SAFE_PICK bounds gating.
+    he = WORKMAT_HALF_EXTENT + 0.040
     mat_corners_world = np.array(
         [
             [cx - he, cy + he],

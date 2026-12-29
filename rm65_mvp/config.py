@@ -28,10 +28,10 @@ R_DOWN: np.ndarray = np.diag([1.0, -1.0, -1.0]).astype(np.float64)
 # Fixed overview pose: TCP at (0.280, 0.000, 0.280) -> wrist_cam at (0.340, 0.000, 0.325)
 OVERVIEW_TCP_POS: np.ndarray = np.array([0.280, 0.000, 0.280], dtype=np.float64)
 
-# Workmat & 300x300 mm chessboard geometry (zero blank margin inside the 4 corner ArUco markers)
+# Workmat & 300x300 mm chessboard geometry (zero blank margin inside the 4 corner circular fiducials)
 WORKMAT_CENTER_XY: tuple[float, float] = (0.335, 0.000)
 CHESSBOARD_SIZE: float = 0.300       # 300x300 mm 15x15 Gomoku board (= 100% of usable area)
-WORKMAT_HALF_EXTENT: float = 0.170   # 340x340 mm total mat: +/-150 mm board + 19 mm corner ArUco + 1 mm rim
+WORKMAT_HALF_EXTENT: float = 0.161   # 322x322 mm total mat: +/-150 mm board + 9 mm outer corner dot + 1.5 mm rim
 Z_MAT: float = 0.001
 
 CYLINDER_RADIUS: float = 0.015  # 30 mm diameter
@@ -47,16 +47,16 @@ PLACE_BOX_CENTER_XY: tuple[float, float] = (0.300, -0.270)
 BOX_HIGH_Z: float = 0.160
 BOX_RELEASE_Z: float = 0.085
 
-# 4-corner 15 mm ArUco (DICT_4X4_50) placed strictly outside the 4 corners of the 300x300 mm chessboard:
-# Chessboard corner is at +/-150.0 mm from mat center; 19x19 mm ArUco patch spans [150.0, 169.0] mm
-# (center at +/-159.5 mm, black square [152.0, 167.0] mm), leaving 0 mm wasted blank wood inside!
-ARUCO_MARKER_SIZE: float = 0.015
-ARUCO_WHITE_PAD: float = 0.002
-ARUCO_WORLD_XY: dict[int, tuple[float, float]] = {
-    0: (0.4945, 0.1595),
-    1: (0.4945, -0.1595),
-    2: (0.1755, -0.1595),
-    3: (0.1755, 0.1595),
+# 4-corner 6 mm circular bullseye fiducials placed strictly outside the 4 corners of the 300x300 mm board:
+# Black dot diameter = 6.0 mm (radius 3.0 mm) + 1.5 mm white contrast ring (outer diameter 9.0 mm),
+# centered at +/-155.0 mm from mat center (inner ring edge at +/-150.5 mm, 0.5 mm clear of board corner).
+FIDUCIAL_DOT_DIAMETER: float = 0.006
+FIDUCIAL_HALO_PAD: float = 0.0015
+FIDUCIAL_WORLD_XY: dict[int, tuple[float, float]] = {
+    0: (0.490, 0.155),
+    1: (0.490, -0.155),
+    2: (0.180, -0.155),
+    3: (0.180, 0.155),
 }
 
 # Guarded workspace bounds (= 300x300 mm chessboard) and randomized evaluation spawn range

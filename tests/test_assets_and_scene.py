@@ -7,11 +7,11 @@ import numpy as np
 
 from rm65_mvp.config import (
     ARM_ONLY_XML,
-    ARUCO_MARKER_SIZE,
-    ARUCO_WHITE_PAD,
-    ARUCO_WORLD_XY,
     ASSETS_DIR,
     CHESSBOARD_SIZE,
+    FIDUCIAL_DOT_DIAMETER,
+    FIDUCIAL_HALO_PAD,
+    FIDUCIAL_WORLD_XY,
     JOINT_LOWER,
     JOINT_UPPER,
     SCENE_XML,
@@ -69,16 +69,16 @@ class TestAssetsAndScene(unittest.TestCase):
         self.assertGreaterEqual(cyl_id, 0)
 
         self.assertAlmostEqual(CHESSBOARD_SIZE, 0.300, places=6)
-        self.assertAlmostEqual(WORKMAT_HALF_EXTENT, 0.170, places=6)
-        self.assertAlmostEqual(ARUCO_MARKER_SIZE, 0.015, places=6)
-        self.assertAlmostEqual(ARUCO_WHITE_PAD, 0.002, places=6)
+        self.assertAlmostEqual(WORKMAT_HALF_EXTENT, 0.161, places=6)
+        self.assertAlmostEqual(FIDUCIAL_DOT_DIAMETER, 0.006, places=6)
+        self.assertAlmostEqual(FIDUCIAL_HALO_PAD, 0.0015, places=6)
         self.assertEqual(
-            ARUCO_WORLD_XY,
+            FIDUCIAL_WORLD_XY,
             {
-                0: (0.4945, 0.1595),
-                1: (0.4945, -0.1595),
-                2: (0.1755, -0.1595),
-                3: (0.1755, 0.1595),
+                0: (0.490, 0.155),
+                1: (0.490, -0.155),
+                2: (0.180, -0.155),
+                3: (0.180, 0.155),
             },
         )
 

@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from rm65_mvp.config import (
-    ARUCO_MARKER_SIZE,
+    FIDUCIAL_DOT_DIAMETER,
     OVERVIEW_TCP_POS,
     R_DOWN,
     WRIST_CAM_HEIGHT,
@@ -41,24 +41,36 @@ class TestPerception(unittest.TestCase):
         np.testing.assert_allclose(recovered, true_xy, atol=1e-6)
 
     def test_rendered_localization_center_quadrants_and_edge_parallax(self):
-        self.assertAlmostEqual(ARUCO_MARKER_SIZE, 0.015, places=6)
+        self.assertAlmostEqual(FIDUCIAL_DOT_DIAMETER, 0.006, places=6)
         for target_xy in [(0.34, 0.00), (0.40, 0.08), (0.42, -0.10), (0.25, -0.09)]:
             self.backend.reset_scene(q_init=self.q_ov, cylinder_xy=target_xy)
             self.backend.set_gripper(0.060, hold_sec=0.05)
             rgb = self.backend.capture_wrist_rgb()
-            cam_pos, _ = self.backend.get_camera_pose_from_fk()
-            det = locate_cylinder_from_wrist_frame(rgb, cam_pos)
+            cam_pos, cam_rot = self.backend.get_camera_pose_from_fk()
+            det = locate_cylinder_from_wrist_frame(rgb, cam_pos, cam_rot)
             self.assertTrue(det.ok, f"Detection failed at {target_xy}: {det.reason}")
             self.assertEqual(sorted(det.detected_marker_ids), [0, 1, 2, 3])
             err_mm = float(np.linalg.norm(det.xy_world - np.array(target_xy)) * 1000.0)
             self.assertLessEqual(
-                err_mm, 3.0, f"Error {err_mm:.2f} mm > 3.0 mm at {target_xy}"
+                err_mm, 1.5, f"Error {err_mm:.2f} mm > 1.5 mm at {target_xy}"
             )
             if target_xy == (0.42, -0.10):
                 raw_err_mm = float(
                     np.linalg.norm(det.xy_apparent - np.array(target_xy)) * 1000.0
                 )
                 self.assertGreater(raw_err_mm, err_mm + 5.0)
+
+    def test_rotated_wrist_yaw_still_identifies_corner_dots_accurately(self):
+        q_rot = self.q_ov.copy()
+        q_rot[5] += 0.65  # rotate wrist yaw ~37 deg; FK orientation resolves 4 unencoded dots
+        self.backend.reset_scene(q_init=q_rot, cylinder_xy=(0.36, 0.06))
+        rgb = self.backend.capture_wrist_rgb()
+        cam_pos, cam_rot = self.backend.get_camera_pose_from_fk()
+        det = locate_cylinder_from_wrist_frame(rgb, cam_pos, cam_rot)
+        self.assertTrue(det.ok, f"Rotated yaw detection failed: {det.reason}")
+        self.assertEqual(sorted(det.detected_marker_ids), [0, 1, 2, 3])
+        err_mm = float(np.linalg.norm(det.xy_world - np.array([0.36, 0.06])) * 1000.0)
+        self.assertLessEqual(err_mm, 1.5)
 
     def test_rejects_empty_table_blank_frame_and_out_of_bounds(self):
         self.backend.reset_scene(q_init=self.q_ov, cylinder_xy=None)

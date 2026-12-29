@@ -16,14 +16,14 @@ from scipy.spatial.transform import Rotation
 
 from rm65_mvp.config import (
     ARM_ONLY_XML,
-    ARUCO_MARKER_SIZE,
-    ARUCO_WHITE_PAD,
-    ARUCO_WORLD_XY,
     ASSETS_DIR,
     CHESSBOARD_SIZE,
     CYLINDER_HEIGHT,
     CYLINDER_MASS,
     CYLINDER_RADIUS,
+    FIDUCIAL_DOT_DIAMETER,
+    FIDUCIAL_HALO_PAD,
+    FIDUCIAL_WORLD_XY,
     JOINT_LOWER,
     JOINT_UPPER,
     PLACE_BOX_CENTER_XY,
@@ -66,46 +66,48 @@ def copy_meshes(meshes_dir: Path) -> None:
 
 
 def generate_workmat_texture(texture_path: Path) -> None:
-    """Render a 2040x2040 (6 px/mm) PNG: 300x300 mm 15x15 Gomoku board with 4 outer-corner 15 mm ArUco markers."""
+    """Render a 1932x1932 (6 px/mm) PNG: 300x300 mm 15x15 Gomoku board + 4 outer-corner 6 mm circular dots."""
     texture_path.parent.mkdir(parents=True, exist_ok=True)
-    span_m = 2.0 * WORKMAT_HALF_EXTENT  # 0.340 m
-    img_px = int(round(span_m * 6000))  # 2040 px -> exact 6 px/mm (15 mm marker = 90 px = 15 px/bit)
+    span_m = 2.0 * WORKMAT_HALF_EXTENT  # 0.322 m
+    px_per_m = 6000.0                   # 6 px/mm
+    img_px = int(round(span_m * px_per_m))  # 1932 px
     x_min = WORKMAT_CENTER_XY[0] - WORKMAT_HALF_EXTENT
     y_max = WORKMAT_CENTER_XY[1] + WORKMAT_HALF_EXTENT
 
     def world_to_px(wx: float, wy: float) -> tuple[int, int]:
-        col = int(round((wx - x_min) / span_m * img_px))
-        row = int(round((y_max - wy) / span_m * img_px))
+        col = int(round((wx - x_min) / span_m * img_px - 0.5))
+        row = int(round((y_max - wy) / span_m * img_px - 0.5))
         return col, row
 
     # Warm matte wood-tone background (BGR for cv2.imwrite)
-    bgr = np.full((img_px, img_px, 3), (142, 188, 218), dtype=np.uint8)
+    bgr = np.full((img_px, img_px, 3), (142, 188, 218), dtype=np.float64)
 
-    # Outer subtle border
-    cv2.rectangle(bgr, (3, 3), (img_px - 4, img_px - 4), (95, 130, 160), 2)
+    # 1. Anti-aliased 6 mm black circular fiducial dots with 1.5 mm white contrast ring (half-texel centered)
+    r_dot_px = 0.5 * FIDUCIAL_DOT_DIAMETER * px_per_m
+    r_halo_px = (0.5 * FIDUCIAL_DOT_DIAMETER + FIDUCIAL_HALO_PAD) * px_per_m
+    patch_r = int(np.ceil(r_halo_px)) + 3
 
-    # 1. Draw 4 outer-corner ArUco markers first (strictly outside the +/-150 mm chessboard corners)
-    aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
-    marker_px = int(round(ARUCO_MARKER_SIZE / span_m * img_px))
-    pad_px = int(round(ARUCO_WHITE_PAD / span_m * img_px))
+    for _, (mx, my) in FIDUCIAL_WORLD_XY.items():
+        u_exact = (mx - x_min) / span_m * img_px - 0.5
+        v_exact = (y_max - my) / span_m * img_px - 0.5
+        u0 = max(0, int(np.floor(u_exact)) - patch_r)
+        u1 = min(img_px, int(np.ceil(u_exact)) + patch_r + 1)
+        v0 = max(0, int(np.floor(v_exact)) - patch_r)
+        v1 = min(img_px, int(np.ceil(v_exact)) + patch_r + 1)
 
-    for marker_id, (mx, my) in ARUCO_WORLD_XY.items():
-        u_c, v_c = world_to_px(mx, my)
-        half_m = marker_px // 2
-        marker_size = 2 * half_m
-        half_box = half_m + pad_px
+        uu, vv = np.meshgrid(np.arange(u0, u1, dtype=np.float64), np.arange(v0, v1, dtype=np.float64))
+        dist = np.hypot(uu - u_exact, vv - v_exact)
 
-        bgr[
-            v_c - half_box : v_c + half_box,
-            u_c - half_box : u_c + half_box,
-        ] = (248, 248, 248)
+        halo_alpha = np.clip(r_halo_px - dist + 0.5, 0.0, 1.0)[:, :, None]
+        dot_alpha = np.clip(r_dot_px - dist + 0.5, 0.0, 1.0)[:, :, None]
 
-        marker_gray = cv2.aruco.generateImageMarker(aruco_dict, marker_id, marker_size)
-        marker_bgr = cv2.cvtColor(marker_gray, cv2.COLOR_GRAY2BGR)
-        bgr[
-            v_c - half_m : v_c + half_m,
-            u_c - half_m : u_c + half_m,
-        ] = marker_bgr
+        patch = bgr[v0:v1, u0:u1]
+        patch = (1.0 - halo_alpha) * patch + halo_alpha * np.array([248.0, 248.0, 248.0])
+        patch = (1.0 - dot_alpha) * patch + dot_alpha * np.array([12.0, 12.0, 12.0])
+        bgr[v0:v1, u0:u1] = patch
+
+    out_bgr = np.clip(np.round(bgr), 0, 255).astype(np.uint8)
+    cv2.rectangle(out_bgr, (2, 2), (img_px - 3, img_px - 3), (95, 130, 160), 2)
 
     # 2. Draw 300x300 mm 15x15 Gomoku grid filling 100% of the inner usable area (zero blank margin)
     half_board_m = 0.5 * CHESSBOARD_SIZE  # 0.150 m
@@ -117,20 +119,20 @@ def generate_workmat_texture(texture_path: Path) -> None:
         offset = -half_board_m + i * grid_step_m
         p1 = world_to_px(cx - half_board_m, cy + offset)
         p2 = world_to_px(cx + half_board_m, cy + offset)
-        cv2.line(bgr, p1, p2, line_color, 2, cv2.LINE_AA)
+        cv2.line(out_bgr, p1, p2, line_color, 2, cv2.LINE_AA)
 
         q1 = world_to_px(cx + offset, cy - half_board_m)
         q2 = world_to_px(cx + offset, cy + half_board_m)
-        cv2.line(bgr, q1, q2, line_color, 2, cv2.LINE_AA)
+        cv2.line(out_bgr, q1, q2, line_color, 2, cv2.LINE_AA)
 
     # Standard 15x15 Gomoku star points (3, 7, 11 in 0-indexed intersections)
     for ix in (3, 7, 11):
         for iy in (3, 7, 11):
             sx = cx - half_board_m + ix * grid_step_m
             sy = cy - half_board_m + iy * grid_step_m
-            cv2.circle(bgr, world_to_px(sx, sy), 6, line_color, -1, cv2.LINE_AA)
+            cv2.circle(out_bgr, world_to_px(sx, sy), 6, line_color, -1, cv2.LINE_AA)
 
-    cv2.imwrite(str(texture_path), bgr)
+    cv2.imwrite(str(texture_path), out_bgr)
 
 
 def _arm_chain_xml(include_gripper_joints: bool) -> str:
