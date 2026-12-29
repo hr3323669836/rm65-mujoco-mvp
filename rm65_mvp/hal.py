@@ -10,12 +10,15 @@ import mujoco
 import numpy as np
 
 from rm65_mvp.config import (
+    CYLINDER_COLORS,
     CYLINDER_HEIGHT,
     GRIPPER_MAX_OPENING,
     JOINT_LOWER,
     JOINT_UPPER,
     MAX_JOINT_VEL,
     SCENE_XML,
+    SUPPLY_BOX_CENTERS_XY,
+    SUPPLY_BOX_FLOOR_Z,
     WRIST_CAM_HEIGHT,
     WRIST_CAM_WIDTH,
     Z_MAT,
@@ -117,20 +120,32 @@ class MuJoCoArmBackend(ArmBackend):
                 self._model, mujoco.mjtObj.mjOBJ_BODY, "target_cylinder"
             )
         )
-        self._cyl_jnt_qadr = int(
-            self._model.jnt_qposadr[
+        if self._cyl_body_id >= 0:
+            cyl_jid = mujoco.mj_name2id(
+                self._model, mujoco.mjtObj.mjOBJ_JOINT, "target_cylinder_joint"
+            )
+            self._cyl_jnt_qadr = int(self._model.jnt_qposadr[cyl_jid])
+            self._cyl_jnt_vadr = int(self._model.jnt_dofadr[cyl_jid])
+        else:
+            self._cyl_jnt_qadr = -1
+            self._cyl_jnt_vadr = -1
+
+        self._multi_cyl_ids: dict[str, tuple[int, int, int]] = {}
+        for color in CYLINDER_COLORS:
+            bid = int(
                 mujoco.mj_name2id(
-                    self._model, mujoco.mjtObj.mjOBJ_JOINT, "target_cylinder_joint"
+                    self._model, mujoco.mjtObj.mjOBJ_BODY, f"cylinder_{color}"
                 )
-            ]
-        )
-        self._cyl_jnt_vadr = int(
-            self._model.jnt_dofadr[
-                mujoco.mj_name2id(
-                    self._model, mujoco.mjtObj.mjOBJ_JOINT, "target_cylinder_joint"
+            )
+            if bid >= 0:
+                jid = mujoco.mj_name2id(
+                    self._model, mujoco.mjtObj.mjOBJ_JOINT, f"cylinder_{color}_joint"
                 )
-            ]
-        )
+                self._multi_cyl_ids[color] = (
+                    bid,
+                    int(self._model.jnt_qposadr[jid]),
+                    int(self._model.jnt_dofadr[jid]),
+                )
 
         self._renderer = mujoco.Renderer(
             self._model, height=WRIST_CAM_HEIGHT, width=WRIST_CAM_WIDTH
@@ -179,16 +194,70 @@ class MuJoCoArmBackend(ArmBackend):
         self._data.qpos[self._right_finger_qadr] = open_slide
         self._data.ctrl[self._gripper_act_id] = open_slide
 
-        if cylinder_xy is None:
-            cx, cy, cz = -2.0, -2.0, 0.020
-        else:
-            cx, cy = float(cylinder_xy[0]), float(cylinder_xy[1])
-            cz = Z_MAT + 0.5 * CYLINDER_HEIGHT
+        if self._cyl_body_id >= 0:
+            if cylinder_xy is None:
+                cx, cy, cz = -2.0, -2.0, 0.020
+            else:
+                cx, cy = float(cylinder_xy[0]), float(cylinder_xy[1])
+                cz = Z_MAT + 0.5 * CYLINDER_HEIGHT
 
-        self._data.qpos[self._cyl_jnt_qadr : self._cyl_jnt_qadr + 7] = np.array(
-            [cx, cy, cz, 1.0, 0.0, 0.0, 0.0], dtype=np.float64
+            self._data.qpos[self._cyl_jnt_qadr : self._cyl_jnt_qadr + 7] = np.array(
+                [cx, cy, cz, 1.0, 0.0, 0.0, 0.0], dtype=np.float64
+            )
+            self._data.qvel[self._cyl_jnt_vadr : self._cyl_jnt_vadr + 6] = 0.0
+        elif self._multi_cyl_ids:
+            for idx, color in enumerate(CYLINDER_COLORS):
+                if color not in self._multi_cyl_ids:
+                    continue
+                _, qadr, vadr = self._multi_cyl_ids[color]
+                bx, by = SUPPLY_BOX_CENTERS_XY[idx % len(SUPPLY_BOX_CENTERS_XY)]
+                bz = SUPPLY_BOX_FLOOR_Z + 0.5 * CYLINDER_HEIGHT
+                self._data.qpos[qadr : qadr + 7] = np.array(
+                    [bx, by, bz, 1.0, 0.0, 0.0, 0.0], dtype=np.float64
+                )
+                self._data.qvel[vadr : vadr + 6] = 0.0
+
+        mujoco.mj_forward(self._model, self._data)
+        self._step_physics(int(round(0.05 / self._dt)))
+
+    def reset_sorting_scene(
+        self,
+        cylinder_placements: dict[str, tuple[float, float] | None],
+        q_init: np.ndarray | None = None,
+        z_support: float = SUPPLY_BOX_FLOOR_Z,
+    ) -> None:
+        if not self._multi_cyl_ids:
+            raise RuntimeError("Loaded MJCF scene does not contain multi-color cylinders")
+        mujoco.mj_resetData(self._model, self._data)
+        q0 = (
+            np.zeros(6, dtype=np.float64)
+            if q_init is None
+            else np.clip(np.asarray(q_init, dtype=np.float64).reshape(6), JOINT_LOWER, JOINT_UPPER)
         )
-        self._data.qvel[self._cyl_jnt_vadr : self._cyl_jnt_vadr + 6] = 0.0
+        self._data.qpos[self._joint_qadr] = q0
+        self._data.ctrl[self._act_ids] = q0
+
+        open_slide = self._opening_to_slide_ctrl(GRIPPER_MAX_OPENING)
+        self._data.qpos[self._left_finger_qadr] = open_slide
+        self._data.qpos[self._right_finger_qadr] = open_slide
+        self._data.ctrl[self._gripper_act_id] = open_slide
+
+        for idx, color in enumerate(CYLINDER_COLORS):
+            if color not in self._multi_cyl_ids:
+                continue
+            _, qadr, vadr = self._multi_cyl_ids[color]
+            xy = cylinder_placements.get(color)
+            if xy is None:
+                # Distinct off-table coordinates prevent parked free-body overlap
+                cx, cy, cz = -2.0 - 0.15 * idx, -2.0, 0.020
+            else:
+                cx, cy = float(xy[0]), float(xy[1])
+                cz = float(z_support) + 0.5 * CYLINDER_HEIGHT
+            self._data.qpos[qadr : qadr + 7] = np.array(
+                [cx, cy, cz, 1.0, 0.0, 0.0, 0.0], dtype=np.float64
+            )
+            self._data.qvel[vadr : vadr + 6] = 0.0
+
         mujoco.mj_forward(self._model, self._data)
         self._step_physics(int(round(0.05 / self._dt)))
 
@@ -239,7 +308,18 @@ class MuJoCoArmBackend(ArmBackend):
 
     def get_eval_cylinder_pose(self) -> np.ndarray:
         """Return true cylinder COM [x, y, z] strictly for tests/evaluation metrics."""
+        if self._cyl_body_id < 0:
+            raise RuntimeError("Loaded MJCF scene does not contain target_cylinder")
         return self._data.xpos[self._cyl_body_id].copy()
+
+    def get_eval_multicolor_poses(self) -> dict[str, np.ndarray]:
+        """Return true {color: [x, y, z]} COMs strictly for tests/evaluation metrics."""
+        if not self._multi_cyl_ids:
+            raise RuntimeError("Loaded MJCF scene does not contain multi-color cylinders")
+        return {
+            color: self._data.xpos[bid].copy()
+            for color, (bid, _, _) in self._multi_cyl_ids.items()
+        }
 
     def close(self) -> None:
         if self._viewer is not None:

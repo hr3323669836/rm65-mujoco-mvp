@@ -73,3 +73,41 @@ WRIST_CAM_WIDTH: int = 960
 WRIST_CAM_HEIGHT: int = 720
 GRIPPER_MAX_OPENING: float = 0.060
 GRIPPER_CLOSE_TARGET: float = 0.016
+
+# --- Phase 2: Multi-color cylinder sorting from 3 touching 100x100 mm boxes onto chessboard ---
+SORTING_SCENE_XML: Path = ASSETS_DIR / "sorting_scene.xml"
+SORTING_WORKMAT_CENTER_XY: tuple[float, float] = (0.290, 0.050)
+SORTING_FIDUCIAL_WORLD_XY: dict[int, tuple[float, float]] = {
+    0: (0.445, 0.205),
+    1: (0.445, -0.105),
+    2: (0.135, -0.105),
+    3: (0.135, 0.205),
+}
+
+# Overview TCP at (0.230, 0.000, 0.305) -> wrist_cam at (0.290, 0.000, 0.350), centered over [mat + 3 boxes]
+SORTING_OVERVIEW_TCP_POS: np.ndarray = np.array([0.230, 0.000, 0.305], dtype=np.float64)
+
+# Three 100x100 mm outer-width shallow supply boxes seamlessly touching yellow mat right edge (Y = -0.111 m)
+SUPPLY_BOX_OUTER_SIZE: float = 0.100
+SUPPLY_BOX_WALL_THICKNESS: float = 0.004
+SUPPLY_BOX_FLOOR_Z: float = 0.002
+SUPPLY_BOX_RIM_Z: float = 0.017
+SUPPLY_BOX_CENTERS_XY: tuple[tuple[float, float], ...] = (
+    (0.190, -0.161),
+    (0.290, -0.161),
+    (0.390, -0.161),
+)
+SUPPLY_BOX_SPAWN_JITTER: float = 0.012
+
+BOX_GRASP_TCP_Z: float = 0.023
+BOARD_PLACE_TCP_Z: float = 0.024
+SORTING_TRANSIT_Z: float = 0.125
+GRIPPER_BOX_PREOPEN: float = 0.046
+GRIPPER_BOARD_RELEASE: float = 0.044
+
+CYLINDER_COLORS: tuple[str, ...] = ("red", "yellow", "blue")
+CYLINDER_RGBA: dict[str, tuple[float, float, float, float]] = {
+    "red": (0.90, 0.12, 0.12, 1.0),
+    "yellow": (0.95, 0.88, 0.06, 1.0),
+    "blue": (0.10, 0.38, 0.92, 1.0),
+}

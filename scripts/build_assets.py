@@ -18,9 +18,11 @@ from rm65_mvp.config import (
     ARM_ONLY_XML,
     ASSETS_DIR,
     CHESSBOARD_SIZE,
+    CYLINDER_COLORS,
     CYLINDER_HEIGHT,
     CYLINDER_MASS,
     CYLINDER_RADIUS,
+    CYLINDER_RGBA,
     FIDUCIAL_DOT_DIAMETER,
     FIDUCIAL_HALO_PAD,
     FIDUCIAL_WORLD_XY,
@@ -28,7 +30,11 @@ from rm65_mvp.config import (
     JOINT_UPPER,
     PLACE_BOX_CENTER_XY,
     SCENE_XML,
+    SORTING_SCENE_XML,
+    SORTING_WORKMAT_CENTER_XY,
     SOURCE_MESH_DIR,
+    SUPPLY_BOX_CENTERS_XY,
+    SUPPLY_BOX_FLOOR_Z,
     TCP_SITE_LOCAL_POS,
     WORKMAT_CENTER_XY,
     WORKMAT_HALF_EXTENT,
@@ -311,11 +317,106 @@ def write_scene_xml(xml_path: Path) -> None:
     xml_path.write_text(content, encoding="utf-8")
 
 
+def write_sorting_scene_xml(xml_path: Path = SORTING_SCENE_XML) -> None:
+    mx, my = SORTING_WORKMAT_CENTER_XY
+    cyl_half_h = 0.5 * CYLINDER_HEIGHT
+    cyl_z0 = SUPPLY_BOX_FLOOR_Z + cyl_half_h
+
+    boxes_xml_parts: list[str] = []
+    for idx, (bx, by) in enumerate(SUPPLY_BOX_CENTERS_XY):
+        boxes_xml_parts.append(
+            f"""    <!-- 100x100 mm shallow supply box {idx} touching yellow workmat right edge -->
+    <body name="supply_box_{idx}" pos="{bx:.4f} {by:.4f} 0.000">
+      <geom name="supply_box_bottom_{idx}" type="box" pos="0 0 0.001" size="0.050 0.050 0.001" rgba="0.44 0.46 0.49 1" friction="1.0 0.02 0.002"/>
+      <geom name="supply_box_wall_px_{idx}" type="box" pos="0.048 0 0.0095" size="0.002 0.050 0.0075" rgba="0.44 0.46 0.49 1"/>
+      <geom name="supply_box_wall_nx_{idx}" type="box" pos="-0.048 0 0.0095" size="0.002 0.050 0.0075" rgba="0.44 0.46 0.49 1"/>
+      <geom name="supply_box_wall_py_{idx}" type="box" pos="0 0.048 0.0095" size="0.046 0.002 0.0075" rgba="0.44 0.46 0.49 1"/>
+      <geom name="supply_box_wall_ny_{idx}" type="box" pos="0 -0.048 0.0095" size="0.046 0.002 0.0075" rgba="0.44 0.46 0.49 1"/>
+    </body>"""
+        )
+    boxes_xml = "\n\n".join(boxes_xml_parts)
+
+    cylinders_xml_parts: list[str] = []
+    for idx, color in enumerate(CYLINDER_COLORS):
+        cx0, cy0 = SUPPLY_BOX_CENTERS_XY[idx]
+        r, g, b, a = CYLINDER_RGBA[color]
+        cylinders_xml_parts.append(
+            f"""    <body name="cylinder_{color}" pos="{cx0:.4f} {cy0:.4f} {cyl_z0:.4f}">
+      <freejoint name="cylinder_{color}_joint"/>
+      <inertial pos="0 0 0" mass="{CYLINDER_MASS}" diaginertia="7.5e-6 7.5e-6 4.5e-6"/>
+      <geom name="cylinder_{color}_geom" type="cylinder" size="{CYLINDER_RADIUS} {cyl_half_h}"
+            rgba="{r} {g} {b} {a}" condim="4" friction="1.5 0.03 0.003" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>"""
+        )
+    cylinders_xml = "\n\n".join(cylinders_xml_parts)
+
+    content = f"""<mujoco model="rm65_6fb_multicolor_sorting">
+  <compiler angle="radian" autolimits="true" meshdir="meshes" texturedir="textures"/>
+  <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="5"/>
+
+  <visual>
+    <headlight ambient="0.45 0.45 0.45" diffuse="0.55 0.55 0.55" specular="0.1 0.1 0.1"/>
+    <global offwidth="{WRIST_CAM_WIDTH}" offheight="{WRIST_CAM_HEIGHT}"/>
+  </visual>
+
+  <asset>
+{_mesh_assets_xml()}
+    <texture name="workmat_tex" type="2d" file="workmat_chess_aruco.png"/>
+    <material name="workmat_mat" texture="workmat_tex" specular="0.03" shininess="0.05"/>
+  </asset>
+
+  <worldbody>
+    <light name="top_light1" pos="0.35 0.20 1.20" dir="0 -0.1 -1" diffuse="0.65 0.65 0.65" specular="0.08 0.08 0.08" castshadow="false"/>
+    <light name="top_light2" pos="0.35 -0.25 1.20" dir="0 0.1 -1" diffuse="0.50 0.50 0.50" specular="0.05 0.05 0.05" castshadow="false"/>
+
+    <geom name="table_top" type="box" pos="0.30 0.00 -0.025" size="0.45 0.42 0.025" rgba="0.32 0.34 0.37 1" friction="0.9 0.01 0.001"/>
+
+    <geom name="workmat" type="box" pos="{mx} {my} 0.0005" size="{WORKMAT_HALF_EXTENT} {WORKMAT_HALF_EXTENT} 0.0005"
+          material="workmat_mat" friction="1.0 0.02 0.002"/>
+
+{boxes_xml}
+
+{cylinders_xml}
+
+{_arm_chain_xml(include_gripper_joints=True)}
+  </worldbody>
+
+  <contact>
+    <exclude body1="base_link" body2="Link1"/>
+    <exclude body1="Link1" body2="Link2"/>
+    <exclude body1="Link2" body2="Link3"/>
+    <exclude body1="Link3" body2="Link4"/>
+    <exclude body1="Link4" body2="Link5"/>
+    <exclude body1="Link5" body2="Link6"/>
+    <exclude body1="Link6" body2="left_finger"/>
+    <exclude body1="Link6" body2="right_finger"/>
+    <exclude body1="left_finger" body2="right_finger"/>
+  </contact>
+
+  <equality>
+    <joint name="gripper_symmetry" joint1="left_finger_joint" joint2="right_finger_joint" polycoef="0 1 0 0 0" solimp="0.98 0.995 0.0005" solref="0.004 1"/>
+  </equality>
+
+  <actuator>
+    <position name="act_joint1" joint="joint1" kp="350" kv="28" ctrlrange="{JOINT_LOWER[0]} {JOINT_UPPER[0]}" forcerange="-60 60"/>
+    <position name="act_joint2" joint="joint2" kp="450" kv="35" ctrlrange="{JOINT_LOWER[1]} {JOINT_UPPER[1]}" forcerange="-60 60"/>
+    <position name="act_joint3" joint="joint3" kp="350" kv="26" ctrlrange="{JOINT_LOWER[2]} {JOINT_UPPER[2]}" forcerange="-35 35"/>
+    <position name="act_joint4" joint="joint4" kp="180" kv="14" ctrlrange="{JOINT_LOWER[3]} {JOINT_UPPER[3]}" forcerange="-15 15"/>
+    <position name="act_joint5" joint="joint5" kp="180" kv="14" ctrlrange="{JOINT_LOWER[4]} {JOINT_UPPER[4]}" forcerange="-15 15"/>
+    <position name="act_joint6" joint="joint6" kp="120" kv="10" ctrlrange="{JOINT_LOWER[5]} {JOINT_UPPER[5]}" forcerange="-12 12"/>
+    <position name="gripper_actuator" joint="left_finger_joint" kp="220" kv="14" ctrlrange="0.000 0.030" forcerange="-35 35"/>
+  </actuator>
+</mujoco>
+"""
+    xml_path.write_text(content, encoding="utf-8")
+
+
 def build_all_assets() -> None:
     copy_meshes(ASSETS_DIR / "meshes")
     generate_workmat_texture(ASSETS_DIR / "textures" / "workmat_chess_aruco.png")
     write_arm_only_xml(ARM_ONLY_XML)
     write_scene_xml(SCENE_XML)
+    write_sorting_scene_xml(SORTING_SCENE_XML)
 
 
 if __name__ == "__main__":
