@@ -1,0 +1,134 @@
+<mujoco model="rm65_6fb_pick_mvp">
+  <compiler angle="radian" autolimits="true" meshdir="meshes" texturedir="textures"/>
+  <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="5"/>
+
+  <visual>
+    <headlight ambient="0.45 0.45 0.45" diffuse="0.55 0.55 0.55" specular="0.1 0.1 0.1"/>
+    <global offwidth="640" offheight="480"/>
+  </visual>
+
+  <asset>
+    <mesh name="base_link" file="base_link.STL"/>
+    <mesh name="link1" file="link1.STL"/>
+    <mesh name="link2" file="link2.STL"/>
+    <mesh name="link3" file="link3.STL"/>
+    <mesh name="link4" file="link4.STL"/>
+    <mesh name="link5" file="link5.STL"/>
+    <mesh name="link6_6fb" file="link6_6fb.STL"/>
+    <texture name="workmat_tex" type="2d" file="workmat_chess_aruco.png"/>
+    <material name="workmat_mat" texture="workmat_tex" specular="0.03" shininess="0.05"/>
+  </asset>
+
+  <worldbody>
+    <light name="top_light1" pos="0.35 0.20 1.20" dir="0 -0.1 -1" diffuse="0.65 0.65 0.65" specular="0.08 0.08 0.08" castshadow="false"/>
+    <light name="top_light2" pos="0.35 -0.25 1.20" dir="0 0.1 -1" diffuse="0.50 0.50 0.50" specular="0.05 0.05 0.05" castshadow="false"/>
+
+    <!-- Main desktop surface: top face at Z = 0.000 m -->
+    <geom name="table_top" type="box" pos="0.30 0.00 -0.025" size="0.45 0.42 0.025" rgba="0.32 0.34 0.37 1" friction="0.9 0.01 0.001"/>
+
+    <!-- 360x360 mm workmat with 15x15 Gomoku board and 4 corner ArUco markers: top face at Z = 0.001 m -->
+    <geom name="workmat" type="box" pos="0.34 0.0 0.0005" size="0.18 0.18 0.0005"
+          material="workmat_mat" friction="1.0 0.02 0.002"/>
+
+    <!-- Open-top placement box at (0.30, -0.27): inner 120x120 mm, rim height Z = 0.044 m -->
+    <body name="place_box" pos="0.3 -0.27 0.000">
+      <geom name="box_bottom" type="box" pos="0 0 0.002" size="0.065 0.065 0.002" rgba="0.25 0.45 0.65 1" friction="1.0 0.02 0.002"/>
+      <geom name="box_wall_px" type="box" pos="0.0625 0 0.024" size="0.0025 0.065 0.020" rgba="0.25 0.45 0.65 1"/>
+      <geom name="box_wall_nx" type="box" pos="-0.0625 0 0.024" size="0.0025 0.065 0.020" rgba="0.25 0.45 0.65 1"/>
+      <geom name="box_wall_py" type="box" pos="0 0.0625 0.024" size="0.060 0.0025 0.020" rgba="0.25 0.45 0.65 1"/>
+      <geom name="box_wall_ny" type="box" pos="0 -0.0625 0.024" size="0.060 0.0025 0.020" rgba="0.25 0.45 0.65 1"/>
+    </body>
+
+    <!-- Dynamic target red cylinder: diameter 30 mm, height 40 mm, mass 40 g -->
+    <body name="target_cylinder" pos="0.34 0.00 0.0210">
+      <freejoint name="target_cylinder_joint"/>
+      <inertial pos="0 0 0" mass="0.04" diaginertia="7.5e-6 7.5e-6 4.5e-6"/>
+      <geom name="target_cylinder_geom" type="cylinder" size="0.015 0.02"
+            rgba="0.90 0.12 0.12 1" condim="4" friction="1.5 0.03 0.003" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+
+
+    <body name="base_link" pos="0 0 0">
+      <inertial pos="-0.0004984 -0.0000519 0.0600203" mass="0.838885" diaginertia="0.001723 0.001705 0.000902"/>
+      <geom name="base_visual" type="mesh" mesh="base_link" rgba="0.76 0.77 0.79 1" contype="0" conaffinity="0"/>
+      <body name="Link1" pos="0 0 0.2405" gravcomp="1">
+        <inertial pos="0.0 0.0211077 -0.0251862" mass="0.593542" diaginertia="0.001266 0.001182 0.000561"/>
+        <joint name="joint1" type="hinge" axis="0 0 -1" range="-3.105 3.105" damping="6.0" armature="0.03"/>
+        <geom name="link1_geom" type="mesh" mesh="link1" rgba="0.85 0.86 0.88 1"/>
+        <body name="Link2" pos="0 0 0" quat="0.49999816 0.50000000 -0.50000000 0.50000184" gravcomp="1">
+          <inertial pos="0.1522568 0.0 -0.0062026" mass="0.864176" diaginertia="0.000633 0.002053 0.001953"/>
+          <joint name="joint2" type="hinge" axis="0 0 1" range="-2.269 2.269" damping="8.0" armature="0.04"/>
+          <geom name="link2_geom" type="mesh" mesh="link2" rgba="0.85 0.86 0.88 1"/>
+          <body name="Link3" pos="0.256 0 0" quat="0.70710548 0.00000000 0.00000000 0.70710808" gravcomp="1">
+            <inertial pos="0.0 -0.0595929 0.0105690" mass="0.289644" diaginertia="0.000637 0.000156 0.000614"/>
+            <joint name="joint3" type="hinge" axis="0 0 1" range="-2.356 2.356" damping="6.0" armature="0.03"/>
+            <geom name="link3_geom" type="mesh" mesh="link3" rgba="0.85 0.86 0.88 1"/>
+            <body name="Link4" pos="0 -0.21 0" quat="0.70710548 0.70710808 0.00000000 0.00000000" gravcomp="1">
+              <inertial pos="0.0 -0.0180438 -0.0215382" mass="0.239431" diaginertia="0.000286 0.000263 0.000120"/>
+              <joint name="joint4" type="hinge" axis="0 0 -1" range="-3.106 3.106" damping="3.0" armature="0.015"/>
+              <geom name="link4_geom" type="mesh" mesh="link4" rgba="0.85 0.86 0.88 1"/>
+              <body name="Link5" pos="0 0 0" quat="0.70710548 -0.70710808 0.00000000 0.00000000" gravcomp="1">
+                <inertial pos="0.0 -0.0593817 0.0073678" mass="0.218795" diaginertia="0.000351 0.000105 0.000334"/>
+                <joint name="joint5" type="hinge" axis="0 0 1" range="-2.234 2.234" damping="3.0" armature="0.015"/>
+                <geom name="link5_geom" type="mesh" mesh="link5" rgba="0.85 0.86 0.88 1"/>
+                <body name="Link6" pos="0 -0.1613 0" quat="0.70710548 0.70710808 0.00000000 0.00000000" gravcomp="1">
+                  <!-- Fixed inertia overriding rm_65_6fb.urdf's defective 3.044 kg export -->
+                  <inertial pos="0 0 -0.015" mass="0.150" diaginertia="1.2e-4 1.2e-4 1.0e-4"/>
+                  <joint name="joint6" type="hinge" axis="0 0 1" range="-6.28 6.28" damping="1.5" armature="0.008"/>
+                  <geom name="link6_geom" type="mesh" mesh="link6_6fb" rgba="0.30 0.36 0.48 1"/>
+                  <geom name="gripper_base" type="box" pos="0 0 0.015" size="0.022 0.032 0.015" rgba="0.20 0.22 0.25 1"/>
+                  <geom name="cam_housing" type="box" pos="0.06 0.0 0.020" size="0.016 0.016 0.012" rgba="0.15 0.15 0.18 1" contype="0" conaffinity="0"/>
+                  <site name="tcp_site" pos="0.0 0.0 0.08" size="0.004" rgba="0.1 0.9 0.2 0.6"/>
+                  <camera name="wrist_cam" pos="0.06 0.0 0.035" quat="0 1 0 0" fovy="78.0"/>
+                  
+                  <body name="left_finger" pos="0 0.004 0.030">
+                    <inertial pos="0 0.006 0.032" mass="0.025" diaginertia="1e-5 1e-5 5e-6"/>
+                    <joint name="left_finger_joint" type="slide" axis="0 1 0" range="0.000 0.030" damping="4.0" armature="0.002"/>
+                    <geom name="left_finger_bar" type="box" pos="0 0.007 0.0325" size="0.009 0.003 0.0325" rgba="0.22 0.24 0.27 1" contype="1" conaffinity="1"/>
+                    <geom name="left_finger_pad" type="box" pos="0 0.002 0.0475" size="0.010 0.002 0.0175" rgba="0.12 0.12 0.12 1"
+                          condim="4" friction="1.8 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+                  </body>
+                  <body name="right_finger" pos="0 -0.004 0.030">
+                    <inertial pos="0 -0.006 0.032" mass="0.025" diaginertia="1e-5 1e-5 5e-6"/>
+                    <joint name="right_finger_joint" type="slide" axis="0 -1 0" range="0.000 0.030" damping="4.0" armature="0.002"/>
+                    <geom name="right_finger_bar" type="box" pos="0 -0.007 0.0325" size="0.009 0.003 0.0325" rgba="0.22 0.24 0.27 1" contype="1" conaffinity="1"/>
+                    <geom name="right_finger_pad" type="box" pos="0 -0.002 0.0475" size="0.010 0.002 0.0175" rgba="0.12 0.12 0.12 1"
+                          condim="4" friction="1.8 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+                  </body>
+        
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+    
+  </worldbody>
+
+  <contact>
+    <exclude body1="base_link" body2="Link1"/>
+    <exclude body1="Link1" body2="Link2"/>
+    <exclude body1="Link2" body2="Link3"/>
+    <exclude body1="Link3" body2="Link4"/>
+    <exclude body1="Link4" body2="Link5"/>
+    <exclude body1="Link5" body2="Link6"/>
+    <exclude body1="Link6" body2="left_finger"/>
+    <exclude body1="Link6" body2="right_finger"/>
+    <exclude body1="left_finger" body2="right_finger"/>
+  </contact>
+
+  <equality>
+    <joint name="gripper_symmetry" joint1="left_finger_joint" joint2="right_finger_joint" polycoef="0 1 0 0 0" solimp="0.98 0.995 0.0005" solref="0.004 1"/>
+  </equality>
+
+  <actuator>
+    <position name="act_joint1" joint="joint1" kp="350" kv="28" ctrlrange="-3.105 3.105" forcerange="-60 60"/>
+    <position name="act_joint2" joint="joint2" kp="450" kv="35" ctrlrange="-2.269 2.269" forcerange="-60 60"/>
+    <position name="act_joint3" joint="joint3" kp="350" kv="26" ctrlrange="-2.356 2.356" forcerange="-35 35"/>
+    <position name="act_joint4" joint="joint4" kp="180" kv="14" ctrlrange="-3.106 3.106" forcerange="-15 15"/>
+    <position name="act_joint5" joint="joint5" kp="180" kv="14" ctrlrange="-2.234 2.234" forcerange="-15 15"/>
+    <position name="act_joint6" joint="joint6" kp="120" kv="10" ctrlrange="-6.28 6.28" forcerange="-12 12"/>
+    <position name="gripper_actuator" joint="left_finger_joint" kp="220" kv="14" ctrlrange="0.000 0.030" forcerange="-35 35"/>
+  </actuator>
+</mujoco>
