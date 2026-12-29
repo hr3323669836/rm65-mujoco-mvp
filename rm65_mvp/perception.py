@@ -7,10 +7,16 @@ import cv2
 import numpy as np
 
 from rm65_mvp.config import (
+    CYLINDER_COLORS,
     CYLINDER_HEIGHT,
     FIDUCIAL_WORLD_XY,
     SAFE_PICK_X,
     SAFE_PICK_Y,
+    SORTING_FIDUCIAL_WORLD_XY,
+    SUPPLY_BOX_CENTERS_XY,
+    SUPPLY_BOX_FLOOR_Z,
+    SUPPLY_BOX_OUTER_SIZE,
+    SUPPLY_BOX_WALL_THICKNESS,
     WORKMAT_CENTER_XY,
     WORKMAT_HALF_EXTENT,
     Z_MAT,
@@ -24,6 +30,24 @@ class DetectionResult:
     xy_world: np.ndarray | None
     xy_apparent: np.ndarray | None
     pixel_uv: tuple[float, float] | None
+    detected_marker_ids: list[int]
+    annotated_bgr: np.ndarray
+
+
+@dataclass
+class ColorCylinderDetection:
+    color: str
+    xy_world: np.ndarray
+    xy_apparent: np.ndarray
+    pixel_uv: tuple[float, float]
+    box_index: int
+
+
+@dataclass
+class MultiColorDetectionResult:
+    ok: bool
+    reason: str
+    detections: dict[str, ColorCylinderDetection]
     detected_marker_ids: list[int]
     annotated_bgr: np.ndarray
 
@@ -115,7 +139,9 @@ def detect_fiducial_homography(
         else np.asarray(cam_rot_world, dtype=np.float64).reshape(3, 3)
     )
     uv_mean = pts_px.mean(axis=0)
-    cx_w, cy_w = WORKMAT_CENTER_XY
+    marker_pts_world = np.array(list(marker_world_xy.values()), dtype=np.float64)
+    cx_w = float(marker_pts_world[:, 0].mean())
+    cy_w = float(marker_pts_world[:, 1].mean())
     expected_dirs: dict[int, np.ndarray] = {}
     for mid, (mx, my) in marker_world_xy.items():
         vec = np.array([mx - cx_w, my - cy_w], dtype=np.float64)
@@ -178,31 +204,42 @@ def compensate_cylinder_parallax(
     return xy_app + ratio * (cam[:2] - xy_app)
 
 
-def detect_red_cylinder_pixel(
+def detect_colored_cylinder_pixel(
     rgb_img: np.ndarray,
-    workmat_roi_mask: np.ndarray,
+    roi_mask: np.ndarray,
+    color: str,
 ) -> tuple[tuple[float, float] | None, np.ndarray | None, str]:
-    """Segment the bright top circular cap of the red cylinder inside workmat_roi_mask."""
+    """Segment the bright top circular cap of a colored ('red'|'yellow'|'blue') cylinder inside roi_mask."""
+    color_key = color.strip().lower()
     hsv = cv2.cvtColor(rgb_img, cv2.COLOR_RGB2HSV)
-    mask1 = cv2.inRange(hsv, np.array([0, 110, 60]), np.array([12, 255, 255]))
-    mask2 = cv2.inRange(hsv, np.array([168, 110, 60]), np.array([180, 255, 255]))
-    red_mask = cv2.bitwise_or(mask1, mask2)
-    red_mask = cv2.bitwise_and(red_mask, workmat_roi_mask)
+    if color_key == "red":
+        mask1 = cv2.inRange(hsv, np.array([0, 110, 60]), np.array([12, 255, 255]))
+        mask2 = cv2.inRange(hsv, np.array([168, 110, 60]), np.array([180, 255, 255]))
+        color_mask = cv2.bitwise_or(mask1, mask2)
+    elif color_key == "yellow":
+        # High saturation S >= 145 cleanly separates vivid yellow cylinder from warm wood mat (S ~ 89)
+        color_mask = cv2.inRange(hsv, np.array([20, 145, 90]), np.array([38, 255, 255]))
+    elif color_key == "blue":
+        color_mask = cv2.inRange(hsv, np.array([98, 125, 60]), np.array([130, 255, 255]))
+    else:
+        raise ValueError(f"Unsupported cylinder color: {color!r}")
+
+    color_mask = cv2.bitwise_and(color_mask, roi_mask)
 
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-    red_mask = cv2.morphologyEx(red_mask, cv2.MORPH_OPEN, kernel)
-    red_mask = cv2.morphologyEx(red_mask, cv2.MORPH_CLOSE, kernel)
+    color_mask = cv2.morphologyEx(color_mask, cv2.MORPH_OPEN, kernel)
+    color_mask = cv2.morphologyEx(color_mask, cv2.MORPH_CLOSE, kernel)
 
-    contours, _ = cv2.findContours(red_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    contours, _ = cv2.findContours(color_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if not contours:
-        return None, None, "no red pixels inside workmat"
+        return None, None, f"no {color_key} pixels inside ROI"
 
     best_cnt = max(contours, key=cv2.contourArea)
     blob_area = float(cv2.contourArea(best_cnt))
     if blob_area < 120.0:
-        return None, None, f"red blob too small ({blob_area:.1f} px^2)"
+        return None, None, f"{color_key} blob too small ({blob_area:.1f} px^2)"
 
-    blob_only = np.zeros_like(red_mask)
+    blob_only = np.zeros_like(color_mask)
     cv2.drawContours(blob_only, [best_cnt], -1, 255, thickness=cv2.FILLED)
     v_chan = hsv[:, :, 2]
     v_vals = v_chan[blob_only > 0]
@@ -250,6 +287,14 @@ def detect_red_cylinder_pixel(
     u_top = float(moments["m10"] / moments["m00"])
     v_top = float(moments["m01"] / moments["m00"])
     return (u_top, v_top), chosen_cnt, "ok"
+
+
+def detect_red_cylinder_pixel(
+    rgb_img: np.ndarray,
+    workmat_roi_mask: np.ndarray,
+) -> tuple[tuple[float, float] | None, np.ndarray | None, str]:
+    """Segment the bright top circular cap of the red cylinder inside workmat_roi_mask."""
+    return detect_colored_cylinder_pixel(rgb_img, workmat_roi_mask, "red")
 
 
 def locate_cylinder_from_wrist_frame(
@@ -374,6 +419,163 @@ def locate_cylinder_from_wrist_frame(
         xy_world=xy_corr,
         xy_apparent=xy_app,
         pixel_uv=uv_top,
+        detected_marker_ids=detected_ids,
+        annotated_bgr=annotated,
+    )
+
+
+_BGR_DRAW_COLORS: dict[str, tuple[int, int, int]] = {
+    "red": (40, 40, 245),
+    "yellow": (0, 230, 245),
+    "blue": (245, 130, 30),
+}
+
+
+def locate_cylinders_in_supply_boxes(
+    rgb_img: np.ndarray,
+    cam_pos_world: np.ndarray,
+    cam_rot_world: np.ndarray | None = None,
+    marker_world_xy: dict[int, tuple[float, float]] = SORTING_FIDUCIAL_WORLD_XY,
+) -> MultiColorDetectionResult:
+    """Locate red, yellow, and blue cylinders inside the 3 touching 100x100 mm supply boxes."""
+    annotated = cv2.cvtColor(rgb_img, cv2.COLOR_RGB2BGR)
+    H, centers_px, rmse_px = detect_fiducial_homography(
+        rgb_img, cam_rot_world=cam_rot_world, marker_world_xy=marker_world_xy
+    )
+    detected_ids = sorted(centers_px.keys())
+
+    for mid, uv in centers_px.items():
+        pt = (int(round(uv[0])), int(round(uv[1])))
+        cv2.circle(annotated, pt, 7, (255, 210, 0), 2, cv2.LINE_AA)
+        cv2.putText(
+            annotated,
+            f"P{mid}",
+            (pt[0] + 8, pt[1] - 6),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            (255, 220, 0),
+            1,
+            cv2.LINE_AA,
+        )
+
+    if H is None:
+        return MultiColorDetectionResult(
+            ok=False,
+            reason=f"Corner dot homography failed (ids={detected_ids}, rmse={rmse_px:.2f}px)",
+            detections={},
+            detected_marker_ids=detected_ids,
+            annotated_bgr=annotated,
+        )
+
+    H_inv = np.linalg.inv(H)
+    half_outer = 0.5 * SUPPLY_BOX_OUTER_SIZE
+
+    # Draw each 100x100 mm box floor outline for visual audit
+    for idx, (bx, by) in enumerate(SUPPLY_BOX_CENTERS_XY):
+        box_world = np.array(
+            [
+                [bx - half_outer, by + half_outer],
+                [bx + half_outer, by + half_outer],
+                [bx + half_outer, by - half_outer],
+                [bx - half_outer, by - half_outer],
+            ],
+            dtype=np.float64,
+        )
+        box_px = cv2.perspectiveTransform(box_world.reshape(-1, 1, 2), H_inv).reshape(-1, 2)
+        cv2.polylines(
+            annotated,
+            [np.round(box_px).astype(np.int32)],
+            True,
+            (190, 190, 190),
+            1,
+            cv2.LINE_AA,
+        )
+        label_pt = np.round(box_px[2]).astype(int)
+        cv2.putText(
+            annotated,
+            f"B{idx}",
+            (int(label_pt[0]) - 24, int(label_pt[1]) - 6),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            (210, 210, 210),
+            1,
+            cv2.LINE_AA,
+        )
+
+    # 3-box ROI mask including perspective parallax margin away from camera center
+    xs = [bx for bx, _ in SUPPLY_BOX_CENTERS_XY]
+    ys = [by for _, by in SUPPLY_BOX_CENTERS_XY]
+    strip_world = np.array(
+        [
+            [min(xs) - half_outer - 0.045, max(ys) + half_outer + 0.008],
+            [max(xs) + half_outer + 0.045, max(ys) + half_outer + 0.008],
+            [max(xs) + half_outer + 0.045, min(ys) - half_outer - 0.055],
+            [min(xs) - half_outer - 0.045, min(ys) - half_outer - 0.055],
+        ],
+        dtype=np.float64,
+    )
+    strip_px = cv2.perspectiveTransform(strip_world.reshape(-1, 1, 2), H_inv).reshape(-1, 2)
+    boxes_roi_mask = np.zeros(rgb_img.shape[:2], dtype=np.uint8)
+    cv2.fillConvexPoly(boxes_roi_mask, np.round(strip_px).astype(np.int32), 255)
+
+    top_above_mat = SUPPLY_BOX_FLOOR_Z + CYLINDER_HEIGHT - Z_MAT
+    inner_half = half_outer - SUPPLY_BOX_WALL_THICKNESS
+    detections: dict[str, ColorCylinderDetection] = {}
+
+    for row_idx, color in enumerate(CYLINDER_COLORS):
+        uv_top, top_cnt, _ = detect_colored_cylinder_pixel(rgb_img, boxes_roi_mask, color)
+        if uv_top is None or top_cnt is None:
+            continue
+        uv_arr = np.array([[[uv_top[0], uv_top[1]]]], dtype=np.float64)
+        xy_app = cv2.perspectiveTransform(uv_arr, H).reshape(2)
+        xy_corr = compensate_cylinder_parallax(
+            xy_app, cam_pos_world, z_mat=Z_MAT, cyl_height=top_above_mat
+        )
+
+        matched_box = -1
+        for idx, (bx, by) in enumerate(SUPPLY_BOX_CENTERS_XY):
+            if (
+                abs(float(xy_corr[0]) - bx) <= inner_half
+                and abs(float(xy_corr[1]) - by) <= inner_half
+            ):
+                matched_box = idx
+                break
+        if matched_box < 0:
+            continue
+
+        detections[color] = ColorCylinderDetection(
+            color=color,
+            xy_world=xy_corr,
+            xy_apparent=xy_app,
+            pixel_uv=uv_top,
+            box_index=matched_box,
+        )
+
+        draw_bgr = _BGR_DRAW_COLORS.get(color, (0, 255, 0))
+        cv2.drawContours(annotated, [top_cnt], -1, draw_bgr, 2, cv2.LINE_AA)
+        cv2.circle(
+            annotated,
+            (int(round(uv_top[0])), int(round(uv_top[1]))),
+            4,
+            (255, 255, 255),
+            -1,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            annotated,
+            f"{color.upper()}->B{matched_box}: ({xy_corr[0]:.3f}, {xy_corr[1]:.3f})m",
+            (14, 26 + 24 * row_idx),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.58,
+            draw_bgr,
+            2,
+            cv2.LINE_AA,
+        )
+
+    return MultiColorDetectionResult(
+        ok=True,
+        reason="ok",
+        detections=detections,
         detected_marker_ids=detected_ids,
         annotated_bgr=annotated,
     )
