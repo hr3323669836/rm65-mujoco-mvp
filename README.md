@@ -24,4 +24,10 @@ MUJOCO_GL=egl /home/chen/miniforge3/envs/so101-act-sim/bin/python scripts/run_de
 
 # 4. 交互式 3D 窗口演示（需桌面图形界面）
 /home/chen/miniforge3/envs/so101-act-sim/bin/python scripts/run_demo.py --gui --episodes 3
+
+# 5. 三色圆柱按需抓取至棋盘（3 个 100x100mm 浅盒紧贴工作垫边缘，每轮随机打乱盒内颜色与目标格点）
+MUJOCO_GL=egl /home/chen/miniforge3/envs/so101-act-sim/bin/python scripts/run_sorting_demo.py --headless --episodes 10 --seed 42 --output-dir outputs/sorting
+
+# 6. 指定自定义颜色顺序与 15x15 棋盘格点（如 红->天元H8、黄->星位D4、蓝->星位L12），支持 --gui 可视化
+/home/chen/miniforge3/envs/so101-act-sim/bin/python scripts/run_sorting_demo.py --gui --episodes 1 --order "red:H8,yellow:D4,blue:L12"
 ```
