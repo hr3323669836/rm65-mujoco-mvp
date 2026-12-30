@@ -28,6 +28,16 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Launch interactive 3D MuJoCo viewer and OpenCV wrist-camera preview",
     )
+    mode.add_argument(
+        "--interactive",
+        action="store_true",
+        help="Launch persistent MuJoCo 3D viewer + Tkinter graphical sorting console",
+    )
+    parser.add_argument(
+        "--no-3d-viewer",
+        action="store_true",
+        help="When using --interactive, hide the MuJoCo 3D viewer window",
+    )
     parser.add_argument(
         "--episodes",
         type=int,
@@ -83,6 +93,16 @@ def build_sorting_summary(episodes: int, successes: int, records: list[dict]) ->
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
+    if args.interactive:
+        from rm65_mvp.interactive_gui import InteractiveSortingApp
+
+        app = InteractiveSortingApp(
+            seed=args.seed,
+            enable_3d_viewer=not args.no_3d_viewer,
+            realtime_viewer=not args.no_3d_viewer,
+        )
+        app.run_forever()
+        return 0
     if not args.gui:
         os.environ.setdefault("MUJOCO_GL", "egl")
 

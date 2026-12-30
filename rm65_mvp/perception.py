@@ -13,6 +13,7 @@ from rm65_mvp.config import (
     SAFE_PICK_X,
     SAFE_PICK_Y,
     SORTING_FIDUCIAL_WORLD_XY,
+    SORTING_WORKMAT_CENTER_XY,
     SUPPLY_BOX_CENTERS_XY,
     SUPPLY_BOX_FLOOR_Z,
     SUPPLY_BOX_OUTER_SIZE,
@@ -48,6 +49,25 @@ class MultiColorDetectionResult:
     ok: bool
     reason: str
     detections: dict[str, ColorCylinderDetection]
+    detected_marker_ids: list[int]
+    annotated_bgr: np.ndarray
+
+
+@dataclass
+class WorkspaceCylinderDetection:
+    color: str
+    xy_world: np.ndarray
+    xy_apparent: np.ndarray
+    pixel_uv: tuple[float, float]
+    zone: str  # "box" or "board"
+    box_index: int | None
+
+
+@dataclass
+class WorkspaceDetectionResult:
+    ok: bool
+    reason: str
+    detections: dict[str, WorkspaceCylinderDetection]
     detected_marker_ids: list[int]
     annotated_bgr: np.ndarray
 
@@ -220,7 +240,9 @@ def detect_colored_cylinder_pixel(
         # High saturation S >= 145 cleanly separates vivid yellow cylinder from warm wood mat (S ~ 89)
         color_mask = cv2.inRange(hsv, np.array([20, 145, 90]), np.array([38, 255, 255]))
     elif color_key == "blue":
-        color_mask = cv2.inRange(hsv, np.array([98, 125, 60]), np.array([130, 255, 255]))
+        # Wide enough for overhead specular top-cap hue shift on chessboard (H down to ~96)
+        # while staying well above background max S (~36)
+        color_mask = cv2.inRange(hsv, np.array([90, 110, 60]), np.array([132, 255, 255]))
     else:
         raise ValueError(f"Unsupported cylinder color: {color!r}")
 
@@ -573,6 +595,196 @@ def locate_cylinders_in_supply_boxes(
         )
 
     return MultiColorDetectionResult(
+        ok=True,
+        reason="ok",
+        detections=detections,
+        detected_marker_ids=detected_ids,
+        annotated_bgr=annotated,
+    )
+
+
+def locate_workspace_cylinders(
+    rgb_img: np.ndarray,
+    cam_pos_world: np.ndarray,
+    cam_rot_world: np.ndarray | None = None,
+    marker_world_xy: dict[int, tuple[float, float]] = SORTING_FIDUCIAL_WORLD_XY,
+) -> WorkspaceDetectionResult:
+    """Locate red, yellow, and blue cylinders across both the 15x15 chessboard and 3 supply boxes."""
+    annotated = cv2.cvtColor(rgb_img, cv2.COLOR_RGB2BGR)
+    H, centers_px, rmse_px = detect_fiducial_homography(
+        rgb_img, cam_rot_world=cam_rot_world, marker_world_xy=marker_world_xy
+    )
+    detected_ids = sorted(centers_px.keys())
+
+    for mid, uv in centers_px.items():
+        pt = (int(round(uv[0])), int(round(uv[1])))
+        cv2.circle(annotated, pt, 7, (255, 210, 0), 2, cv2.LINE_AA)
+        cv2.putText(
+            annotated,
+            f"P{mid}",
+            (pt[0] + 8, pt[1] - 6),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            (255, 220, 0),
+            1,
+            cv2.LINE_AA,
+        )
+
+    if H is None:
+        return WorkspaceDetectionResult(
+            ok=False,
+            reason=f"Corner dot homography failed (ids={detected_ids}, rmse={rmse_px:.2f}px)",
+            detections={},
+            detected_marker_ids=detected_ids,
+            annotated_bgr=annotated,
+        )
+
+    H_inv = np.linalg.inv(H)
+    half_outer = 0.5 * SUPPLY_BOX_OUTER_SIZE
+
+    # Draw workmat outline
+    mcx, mcy = SORTING_WORKMAT_CENTER_XY
+    mat_world = np.array(
+        [
+            [mcx - WORKMAT_HALF_EXTENT, mcy + WORKMAT_HALF_EXTENT],
+            [mcx + WORKMAT_HALF_EXTENT, mcy + WORKMAT_HALF_EXTENT],
+            [mcx + WORKMAT_HALF_EXTENT, mcy - WORKMAT_HALF_EXTENT],
+            [mcx - WORKMAT_HALF_EXTENT, mcy - WORKMAT_HALF_EXTENT],
+        ],
+        dtype=np.float64,
+    )
+    mat_px = cv2.perspectiveTransform(mat_world.reshape(-1, 1, 2), H_inv).reshape(-1, 2)
+    cv2.polylines(
+        annotated,
+        [np.round(mat_px).astype(np.int32)],
+        True,
+        (170, 200, 170),
+        1,
+        cv2.LINE_AA,
+    )
+
+    # Draw each 100x100 mm box floor outline
+    for idx, (bx, by) in enumerate(SUPPLY_BOX_CENTERS_XY):
+        box_world = np.array(
+            [
+                [bx - half_outer, by + half_outer],
+                [bx + half_outer, by + half_outer],
+                [bx + half_outer, by - half_outer],
+                [bx - half_outer, by - half_outer],
+            ],
+            dtype=np.float64,
+        )
+        box_px = cv2.perspectiveTransform(box_world.reshape(-1, 1, 2), H_inv).reshape(-1, 2)
+        cv2.polylines(
+            annotated,
+            [np.round(box_px).astype(np.int32)],
+            True,
+            (190, 190, 190),
+            1,
+            cv2.LINE_AA,
+        )
+        label_pt = np.round(box_px[2]).astype(int)
+        cv2.putText(
+            annotated,
+            f"B{idx}",
+            (int(label_pt[0]) - 24, int(label_pt[1]) - 6),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            (210, 210, 210),
+            1,
+            cv2.LINE_AA,
+        )
+
+    # Combined workspace ROI excluding Link6 flange at far left (X < 0.095 m)
+    ws_world = np.array(
+        [
+            [0.095, 0.245],
+            [0.485, 0.245],
+            [0.485, -0.261],
+            [0.095, -0.261],
+        ],
+        dtype=np.float64,
+    )
+    ws_px = cv2.perspectiveTransform(ws_world.reshape(-1, 1, 2), H_inv).reshape(-1, 2)
+    workspace_roi_mask = np.zeros(rgb_img.shape[:2], dtype=np.uint8)
+    cv2.fillConvexPoly(workspace_roi_mask, np.round(ws_px).astype(np.int32), 255)
+
+    top_above_mat_box = SUPPLY_BOX_FLOOR_Z + CYLINDER_HEIGHT - Z_MAT
+    inner_half = half_outer - SUPPLY_BOX_WALL_THICKNESS
+    detections: dict[str, WorkspaceCylinderDetection] = {}
+
+    for row_idx, color in enumerate(CYLINDER_COLORS):
+        uv_top, top_cnt, _ = detect_colored_cylinder_pixel(rgb_img, workspace_roi_mask, color)
+        if uv_top is None or top_cnt is None:
+            continue
+        uv_arr = np.array([[[uv_top[0], uv_top[1]]]], dtype=np.float64)
+        xy_app = cv2.perspectiveTransform(uv_arr, H).reshape(2)
+
+        xy_box = compensate_cylinder_parallax(
+            xy_app, cam_pos_world, z_mat=Z_MAT, cyl_height=top_above_mat_box
+        )
+        matched_box: int | None = None
+        for idx, (bx, by) in enumerate(SUPPLY_BOX_CENTERS_XY):
+            if (
+                abs(float(xy_box[0]) - bx) <= inner_half
+                and abs(float(xy_box[1]) - by) <= inner_half
+            ):
+                matched_box = idx
+                break
+
+        if matched_box is not None:
+            det = WorkspaceCylinderDetection(
+                color=color,
+                xy_world=xy_box,
+                xy_apparent=xy_app,
+                pixel_uv=uv_top,
+                zone="box",
+                box_index=matched_box,
+            )
+            tag = f"{color.upper()}->B{matched_box}"
+        else:
+            xy_board = compensate_cylinder_parallax(
+                xy_app, cam_pos_world, z_mat=Z_MAT, cyl_height=CYLINDER_HEIGHT
+            )
+            if not (
+                abs(float(xy_board[0]) - mcx) <= WORKMAT_HALF_EXTENT
+                and abs(float(xy_board[1]) - mcy) <= WORKMAT_HALF_EXTENT
+            ):
+                continue
+            det = WorkspaceCylinderDetection(
+                color=color,
+                xy_world=xy_board,
+                xy_apparent=xy_app,
+                pixel_uv=uv_top,
+                zone="board",
+                box_index=None,
+            )
+            tag = f"{color.upper()}->BOARD"
+
+        detections[color] = det
+
+        draw_bgr = _BGR_DRAW_COLORS.get(color, (0, 255, 0))
+        cv2.drawContours(annotated, [top_cnt], -1, draw_bgr, 2, cv2.LINE_AA)
+        cv2.circle(
+            annotated,
+            (int(round(uv_top[0])), int(round(uv_top[1]))),
+            4,
+            (255, 255, 255),
+            -1,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            annotated,
+            f"{tag}: ({det.xy_world[0]:.3f}, {det.xy_world[1]:.3f})m",
+            (14, 26 + 24 * row_idx),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            draw_bgr,
+            2,
+            cv2.LINE_AA,
+        )
+
+    return WorkspaceDetectionResult(
         ok=True,
         reason="ok",
         detections=detections,
