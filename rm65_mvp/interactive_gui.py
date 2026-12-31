@@ -14,14 +14,19 @@ from PIL import Image, ImageDraw, ImageFont, ImageTk
 from rm65_mvp.config import (
     CHESSBOARD_SIZE,
     CYLINDER_COLORS,
-    SORTING_SCENE_XML,
+    GOMOKU_SCENE_XML,
     SORTING_WORKMAT_CENTER_XY,
     SUPPLY_BOX_CENTERS_XY,
     SUPPLY_BOX_OUTER_SIZE,
+    WORK_MODES,
+)
+from rm65_mvp.gomoku_pipeline import (
+    InteractiveGomokuSession,
+    list_reachable_gomoku_coords,
 )
 from rm65_mvp.hal import MuJoCoArmBackend
 from rm65_mvp.kinematics import ArmKinematics
-from rm65_mvp.perception import WorkspaceDetectionResult
+from rm65_mvp.perception import GomokuWorkspaceDetectionResult, WorkspaceDetectionResult
 from rm65_mvp.sorting_pipeline import (
     InteractiveSortingSession,
     chessboard_coord_to_world_xy,
@@ -134,10 +139,11 @@ class BoardMapRenderer:
         self.reachable_coords: set[str] = set() if reachable_coords is None else set(reachable_coords)
 
         # Chessboard layout matching wrist camera orientation:
+        # Fixed top single-stone dispenser above Col A / Row 8,
         # Row 1..15 (+X) left-to-right, Col A..O (-Y) top-to-bottom, B0|B1|B2 flush below Col O
-        self._board_size = 406.0
-        self._board_x0 = 66.0
-        self._board_y0 = 50.0
+        self._board_size = 368.0
+        self._board_x0 = 84.0
+        self._board_y0 = 90.0
         self._board_x1 = self._board_x0 + self._board_size
         self._board_y1 = self._board_y0 + self._board_size
         self._step = self._board_size / 14.0
@@ -145,13 +151,17 @@ class BoardMapRenderer:
         # Supply box strip aligned with 300 mm board span (X in [0.140, 0.440] m)
         self._box_side = self._board_size / 3.0
         self._box_y0 = self._board_y1 + 14.0
-        self._box_y1 = self._box_y0 + self._box_side * 0.80
+        self._box_y1 = self._box_y0 + self._box_side * 0.68
 
-        self._font_title = load_cjk_font(16, bold=True)
+        self._font_title = load_cjk_font(15, bold=True)
         self._font_label = load_cjk_font(12, bold=True)
         self._font_small = load_cjk_font(11, bold=False)
 
         self._last_token_centers: dict[str, tuple[float, float]] = {}
+
+    def _dispenser_rect(self) -> tuple[float, float, float, float]:
+        cx = 0.5 * (self._board_x0 + self._board_x1)
+        return (cx - 46.0, 34.0, cx + 46.0, 62.0)
 
     def _coord_to_px(self, col_idx: int, row_idx: int) -> tuple[float, float]:
         px = self._board_x0 + row_idx * self._step
@@ -186,23 +196,49 @@ class BoardMapRenderer:
 
     def render(
         self,
-        scan: WorkspaceDetectionResult | None,
+        scan: WorkspaceDetectionResult | GomokuWorkspaceDetectionResult | None,
         selected_color: str = "red",
         selected_target: str | None = None,
+        work_mode: str = "sorting",
     ) -> Image.Image:
         img = Image.new("RGB", (self.width, self.height), (28, 32, 40))
         draw = ImageDraw.Draw(img)
 
+        is_gomoku = work_mode == "gomoku" or isinstance(scan, GomokuWorkspaceDetectionResult)
+
         # Header
+        title_text = (
+            "五子棋模式（电磁铁）— 15×15 棋盘与顶部单颗取子器"
+            if is_gomoku
+            else "积木分拣模式（平行夹爪）— 15×15 棋盘与三联放置盒"
+        )
         draw.text(
-            (22, 14),
-            "15×15 棋盘与三联放置盒交互图（与腕部相机同向）",
+            (20, 8),
+            title_text,
             font=self._font_title,
-            fill=(235, 240, 248),
+            fill=(140, 224, 245) if is_gomoku else (235, 240, 248),
         )
 
+        # Fixed top single-stone dispenser slot flush above chessboard center
+        dx0, dy0, dx1, dy1 = self._dispenser_rect()
+        disp_outline = (110, 220, 245) if is_gomoku else (120, 132, 148)
+        draw.rounded_rectangle(
+            (dx0, dy0, dx1, dy1),
+            radius=4,
+            fill=(86, 112, 132),
+            outline=disp_outline,
+            width=2,
+        )
+        draw.text((dx0 + 6, dy0 + 6), "取子器", font=self._font_small, fill=(230, 240, 248))
+        if is_gomoku and isinstance(scan, GomokuWorkspaceDetectionResult) and scan.dispenser_stone is not None:
+            sc_x = dx1 - 20.0
+            sc_y = 0.5 * (dy0 + dy1)
+            fill_col = (22, 24, 30) if scan.dispenser_stone.color == "black" else (246, 248, 252)
+            out_col = (190, 210, 230) if scan.dispenser_stone.color == "black" else (70, 80, 95)
+            draw.ellipse((sc_x - 10, sc_y - 10, sc_x + 10, sc_y + 10), fill=fill_col, outline=out_col, width=2)
+
         # Wood workmat border around chessboard
-        pad = 14.0
+        pad = 12.0
         draw.rounded_rectangle(
             (self._board_x0 - pad, self._board_y0 - pad, self._board_x1 + pad, self._board_y1 + pad),
             radius=6,
@@ -220,7 +256,7 @@ class BoardMapRenderer:
             row_txt = str(i + 1)
             rb = draw.textbbox((0, 0), row_txt, font=self._font_small)
             draw.text(
-                (gx - (rb[2] - rb[0]) * 0.5, self._board_y0 - 29),
+                (gx - (rb[2] - rb[0]) * 0.5, self._board_y0 - 25),
                 row_txt,
                 font=self._font_small,
                 fill=(200, 208, 220),
@@ -232,7 +268,7 @@ class BoardMapRenderer:
             col_txt = _VALID_COLS[i]
             cb = draw.textbbox((0, 0), col_txt, font=self._font_small)
             draw.text(
-                (self._board_x0 - 30 - (cb[2] - cb[0]) * 0.5, gy - (cb[3] - cb[1]) * 0.5 - 2),
+                (self._board_x0 - 26 - (cb[2] - cb[0]) * 0.5, gy - (cb[3] - cb[1]) * 0.5 - 2),
                 col_txt,
                 font=self._font_small,
                 fill=(200, 208, 220),
@@ -258,7 +294,7 @@ class BoardMapRenderer:
         # 3 touching 100x100mm shallow supply boxes beneath chessboard
         for b_idx in range(3):
             x0, y0, x1, y1 = self._box_rect(b_idx)
-            is_sel_box = selected_target == f"B{b_idx}"
+            is_sel_box = (not is_gomoku) and (selected_target == f"B{b_idx}")
             outline_col = (255, 225, 90) if is_sel_box else (165, 174, 188)
             draw.rounded_rectangle(
                 (x0, y0, x1, y1),
@@ -274,34 +310,47 @@ class BoardMapRenderer:
                 width=1,
             )
             draw.text(
-                (x0 + 10, y1 - 21),
+                (x0 + 8, y1 - 20),
                 f"B{b_idx} (100×100)",
                 font=self._font_small,
                 fill=(216, 222, 232),
             )
 
         # Target crosshair highlight on selected chessboard intersection
-        if selected_target and selected_target not in ("BOX", "B0", "B1", "B2"):
+        if selected_target and selected_target not in ("BOX", "B0", "B1", "B2", "DISPENSER"):
             tok = selected_target.strip().upper()
             if len(tok) >= 2 and tok[0] in _VALID_COLS and tok[1:].isdigit():
                 row_n = int(tok[1:])
                 if 1 <= row_n <= 15:
                     tx, ty = self._coord_to_px(_VALID_COLS.index(tok[0]), row_n - 1)
-                    rr = 14
+                    rr = 12
                     draw.ellipse((tx - rr, ty - rr, tx + rr, ty + rr), outline=(255, 235, 90), width=3)
-                    draw.line((tx - 18, ty, tx + 18, ty), fill=(255, 235, 90), width=2)
-                    draw.line((tx, ty - 18, tx, ty + 18), fill=(255, 235, 90), width=2)
+                    draw.line((tx - 16, ty, tx + 16, ty), fill=(255, 235, 90), width=2)
+                    draw.line((tx, ty - 16, tx, ty + 16), fill=(255, 235, 90), width=2)
 
-        # Live detected red/yellow/blue cylinder tokens
+        # Live detected objects
         self._last_token_centers.clear()
-        if scan is not None and scan.ok:
+        if is_gomoku:
+            if isinstance(scan, GomokuWorkspaceDetectionResult) and scan.ok:
+                for st in scan.board_stones:
+                    px, py = self._world_to_px(st.xy_world, "board")
+                    r_st = 11.0
+                    fill_col = (22, 24, 30) if st.color == "black" else (246, 248, 252)
+                    out_col = (180, 196, 214) if st.color == "black" else (65, 72, 85)
+                    draw.ellipse(
+                        (px - r_st, py - r_st, px + r_st, py + r_st),
+                        fill=fill_col,
+                        outline=out_col,
+                        width=2,
+                    )
+        elif scan is not None and scan.ok and isinstance(scan, WorkspaceDetectionResult):
             for color in CYLINDER_COLORS:
                 det = scan.detections.get(color)
                 if det is None:
                     continue
                 px, py = self._world_to_px(det.xy_world, det.zone)
                 self._last_token_centers[color] = (px, py)
-                r_tok = 14.0
+                r_tok = 13.0
                 if color == selected_color:
                     draw.ellipse(
                         (px - r_tok - 4, py - r_tok - 4, px + r_tok + 4, py + r_tok + 4),
@@ -325,16 +374,21 @@ class BoardMapRenderer:
                 )
 
         # Bottom legend
+        legend = (
+            "五子棋模式: 单击格点填指令 | 双击格点立即吸子落盘 | 顶部取子器自动补子 | 灰×=死区"
+            if is_gomoku
+            else "单击圆柱选颜色 | 单击格点/盒填指令 | 双击格点/盒立即抓取 | 灰×=臂展死区"
+        )
         draw.text(
-            (22, self.height - 28),
-            "单击圆柱选颜色 | 单击格点/盒填指令 | 双击格点/盒立即抓取 | 灰×=臂展死区",
+            (20, self.height - 28),
+            legend,
             font=self._font_small,
             fill=(172, 182, 198),
         )
         return img
 
     def hit_test(self, px: int, py: int) -> tuple[str, str] | None:
-        """Map canvas click (px, py) to ('cylinder', color) | ('board', coord) | ('unreachable', coord) | ('box', 'B0..B2')."""
+        """Map canvas click (px, py) to ('cylinder', color) | ('dispenser', 'DISPENSER') | ('board', coord) | ('unreachable', coord) | ('box', 'B0..B2')."""
         # 1. Check detected cylinder tokens first for easy color selection
         best_tok: tuple[float, str] | None = None
         for color, (tx, ty) in self._last_token_centers.items():
@@ -344,13 +398,18 @@ class BoardMapRenderer:
         if best_tok is not None:
             return ("cylinder", best_tok[1])
 
-        # 2. Check supply boxes B0..B2
+        # 2. Check fixed top single-stone dispenser
+        dx0, dy0, dx1, dy1 = self._dispenser_rect()
+        if dx0 <= px <= dx1 and dy0 <= py <= dy1:
+            return ("dispenser", "DISPENSER")
+
+        # 3. Check supply boxes B0..B2
         for b_idx in range(3):
             x0, y0, x1, y1 = self._box_rect(b_idx)
             if x0 <= px <= x1 and y0 <= py <= y1:
                 return ("box", f"B{b_idx}")
 
-        # 3. Check 15x15 chessboard intersections
+        # 4. Check 15x15 chessboard intersections
         half_step = 0.5 * self._step
         if (
             self._board_x0 - half_step <= px <= self._board_x1 + half_step
@@ -368,20 +427,29 @@ class BoardMapRenderer:
 
 
 class InteractiveSortingApp:
-    """Single-thread main-loop Tkinter + MuJoCo 3D viewer interactive sorting console."""
+    """Single-thread main-loop Tkinter + MuJoCo 3D viewer dual-tool interactive console."""
 
     def __init__(
         self,
         seed: int = 42,
         enable_3d_viewer: bool = True,
         realtime_viewer: bool = True,
+        initial_mode: str = "sorting",
     ) -> None:
-        if not SORTING_SCENE_XML.exists():
+        norm_mode = initial_mode.strip().lower()
+        if norm_mode not in WORK_MODES:
+            raise ValueError(f"Unsupported initial_mode {initial_mode!r}; expected one of {WORK_MODES}")
+
+        if not GOMOKU_SCENE_XML.exists():
             build_all_assets()
 
-        self._kin = ArmKinematics()
-        self._reachable_coords = list_reachable_chessboard_coords(self._kin)
+        self._work_mode: str = norm_mode
+        self._kin_gripper = ArmKinematics(tool_mode="gripper")
+        self._kin_magnet = ArmKinematics(tool_mode="electromagnet")
+        self._reachable_sorting = list_reachable_chessboard_coords(self._kin_gripper)
+        self._reachable_gomoku = list_reachable_gomoku_coords(self._kin_magnet)
         self._selected_color: str = "red"
+        self._selected_stone_color: str = "black"
         self._selected_target: str | None = "H8"
         self._instant_click_mode: bool = False
         self._busy: bool = False
@@ -391,34 +459,49 @@ class InteractiveSortingApp:
 
         # Build Tk root on the SAME main thread that owns OpenGL/MuJoCo contexts
         self._root = tk.Tk()
-        self._root.title("RM65-6fb Multicolor Sorting Console")
+        self._root.title("RM65-6fb Dual-Mode Console (Sorting & Gomoku)")
         self._root.configure(bg="#1c2028")
         self._root.resizable(False, False)
         self._root.protocol("WM_DELETE_WINDOW", self._on_close_request)
 
+        init_reach = (
+            self._reachable_sorting if self._work_mode == "sorting" else self._reachable_gomoku
+        )
         self._board_renderer = BoardMapRenderer(
             width=520,
             height=620,
-            reachable_coords=self._reachable_coords,
+            reachable_coords=init_reach,
         )
-        self._command_var = tk.StringVar(value="red:H8")
+        self._command_var = tk.StringVar(
+            value="red:H8" if self._work_mode == "sorting" else "H8"
+        )
         self._photos: dict[str, ImageTk.PhotoImage] = {}
         self._button_labels: dict[str, tk.Label] = {}
 
         self._build_layout()
 
+        init_tool = "gripper" if self._work_mode == "sorting" else "electromagnet"
         self._backend = MuJoCoArmBackend(
-            xml_path=SORTING_SCENE_XML,
+            xml_path=GOMOKU_SCENE_XML,
             enable_viewer=enable_3d_viewer,
             realtime_viewer=realtime_viewer,
             step_callback=self.pump_ui,
+            initial_tool_mode=init_tool,
+            dispenser_color=self._selected_stone_color,
         )
-        self.session = InteractiveSortingSession(
+        self.sorting_session = InteractiveSortingSession(
             self._backend,
-            kinematics=self._kin,
+            kinematics=self._kin_gripper,
             seed=seed,
             on_status=self._on_session_status,
         )
+        self.session = self.sorting_session  # backward-compatible alias
+        self.gomoku_session = InteractiveGomokuSession(
+            self._backend,
+            kinematics=self._kin_magnet,
+            on_status=self._on_gomoku_status,
+        )
+        self._apply_mode_ui()
 
     def _make_img_button(
         self,
@@ -476,22 +559,38 @@ class InteractiveSortingApp:
         self._board_canvas.bind("<Button-1>", self._on_board_click)
         self._board_canvas.bind("<Double-Button-1>", self._on_board_double_click)
 
-        # Right column: live wrist camera preview + controls + command entry + status banner
+        # Right column: manual tool swap bar + live wrist camera + mode-specific controls + status banner
         right = tk.Frame(main_frame, bg="#1c2028", width=440)
         right.grid(row=0, column=1, sticky="n")
 
+        self._make_img_button(
+            right,
+            "tool_swap",
+            self._on_switch_tool_clicked,
+            width=440,
+            height=34,
+            text="手动更换末端: 平行夹爪(分拣) ⇄ 电磁铁(五子棋)",
+            bg_rgb=(56, 76, 112),
+            border_rgb=(110, 178, 232),
+        ).pack(pady=(0, 6))
+
         cam_hdr_img = _render_button_image(
-            "腕部相机实时视觉识别画面", 440, 28, bg_rgb=(36, 42, 52), font_size=13, bold=True
+            "腕部相机实时视觉识别画面", 440, 26, bg_rgb=(36, 42, 52), font_size=13, bold=True
         )
         self._photos["cam_hdr"] = ImageTk.PhotoImage(cam_hdr_img)
         tk.Label(right, image=self._photos["cam_hdr"], bg="#1c2028", bd=0).pack(pady=(0, 4))
 
-        self._cam_label = tk.Label(right, bg="#12151a", bd=1, relief=tk.SOLID, width=440, height=330)
-        self._cam_label.pack(pady=(0, 8))
+        self._cam_label = tk.Label(right, bg="#12151a", bd=1, relief=tk.SOLID, width=440, height=300)
+        self._cam_label.pack(pady=(0, 6))
 
-        # Color selector row
-        color_row = tk.Frame(right, bg="#1c2028")
-        color_row.pack(fill=tk.X, pady=(0, 6))
+        # Dynamic mode-specific control container (packed exclusively per active mode)
+        self._mode_controls_holder = tk.Frame(right, bg="#1c2028")
+        self._mode_controls_holder.pack(fill=tk.X)
+
+        # --- Sorting mode controls ---
+        self._sorting_controls_frame = tk.Frame(self._mode_controls_holder, bg="#1c2028")
+        color_row = tk.Frame(self._sorting_controls_frame, bg="#1c2028")
+        color_row.pack(fill=tk.X, pady=(0, 5))
         for idx, (color, text) in enumerate(
             (("red", "红色 Red"), ("yellow", "黄色 Yellow"), ("blue", "蓝色 Blue"))
         ):
@@ -501,7 +600,7 @@ class InteractiveSortingApp:
                 f"color_{color}",
                 lambda c=color: self._select_color(c),
                 width=142,
-                height=36,
+                height=34,
                 text=text,
                 bg_rgb=_COLOR_RGB[color],
                 fg_rgb=fg,
@@ -509,11 +608,73 @@ class InteractiveSortingApp:
             )
             btn.pack(side=tk.LEFT, padx=(0 if idx == 0 else 7, 0))
 
-        # ASCII command entry row
-        cmd_hdr_img = _render_button_image(
-            "命令输入 (例: red:H8 | blue:D4,red:H8 | yellow:BOX)",
+        act_row1 = tk.Frame(self._sorting_controls_frame, bg="#1c2028")
+        act_row1.pack(fill=tk.X, pady=(0, 5))
+        self._make_img_button(
+            act_row1,
+            "to_box",
+            self._on_selected_to_box,
+            width=216,
+            height=32,
+            text="选中色抓回盒 (To Box)",
+            bg_rgb=(54, 72, 102),
+            border_rgb=(84, 108, 148),
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        self._make_img_button(
+            act_row1,
+            "all_to_box",
+            self._on_all_to_box,
+            width=216,
+            height=32,
+            text="全部抓回盒 (All to Box)",
+            bg_rgb=(54, 72, 102),
+            border_rgb=(84, 108, 148),
+        ).pack(side=tk.LEFT)
+
+        # --- Gomoku mode controls ---
+        self._gomoku_controls_frame = tk.Frame(self._mode_controls_holder, bg="#1c2028")
+        stone_row = tk.Frame(self._gomoku_controls_frame, bg="#1c2028")
+        stone_row.pack(fill=tk.X, pady=(0, 5))
+        self._make_img_button(
+            stone_row,
+            "stone_black",
+            lambda: self._on_set_dispenser_color("black"),
+            width=216,
+            height=34,
+            text="● 供给黑子 (Black)",
+            bg_rgb=(36, 40, 48),
+            fg_rgb=(245, 248, 252),
+            border_rgb=(255, 240, 120),
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        self._make_img_button(
+            stone_row,
+            "stone_white",
+            lambda: self._on_set_dispenser_color("white"),
+            width=216,
+            height=34,
+            text="供给白子 (White)",
+            bg_rgb=(218, 224, 232),
+            fg_rgb=(28, 32, 38),
+            border_rgb=(140, 150, 165),
+        ).pack(side=tk.LEFT)
+
+        g_info_img = _render_button_image(
+            "电磁铁模式：点击棋盘或输入坐标如 H8,I9,G7（取子器自动补子）",
             440,
-            24,
+            28,
+            bg_rgb=(34, 52, 66),
+            fg_rgb=(176, 228, 244),
+            font_size=12,
+            bold=False,
+        )
+        self._photos["g_info"] = ImageTk.PhotoImage(g_info_img)
+        tk.Label(self._gomoku_controls_frame, image=self._photos["g_info"], bg="#1c2028", bd=0).pack(pady=(0, 5))
+
+        # Shared command entry row
+        cmd_hdr_img = _render_button_image(
+            "命令输入 (分拣: red:H8,blue:BOX | 五子棋: H8,H9,I8)",
+            440,
+            22,
             bg_rgb=(28, 32, 40),
             fg_rgb=(176, 188, 206),
             font_size=12,
@@ -523,7 +684,7 @@ class InteractiveSortingApp:
         tk.Label(right, image=self._photos["cmd_hdr"], bg="#1c2028", bd=0).pack(pady=(2, 2))
 
         cmd_row = tk.Frame(right, bg="#1c2028")
-        cmd_row.pack(fill=tk.X, pady=(0, 6))
+        cmd_row.pack(fill=tk.X, pady=(0, 5))
         self._entry = tk.Entry(
             cmd_row,
             textvariable=self._command_var,
@@ -544,45 +705,21 @@ class InteractiveSortingApp:
             "run",
             self._on_run_command,
             width=142,
-            height=36,
+            height=34,
             text="执行指令 (Run)",
             bg_rgb=(36, 134, 82),
             border_rgb=(80, 198, 132),
         )
         run_btn.pack(side=tk.LEFT)
 
-        # Action button rows
-        act_row1 = tk.Frame(right, bg="#1c2028")
-        act_row1.pack(fill=tk.X, pady=(0, 6))
-        self._make_img_button(
-            act_row1,
-            "to_box",
-            self._on_selected_to_box,
-            width=216,
-            height=34,
-            text="选中色抓回盒 (To Box)",
-            bg_rgb=(54, 72, 102),
-            border_rgb=(84, 108, 148),
-        ).pack(side=tk.LEFT, padx=(0, 8))
-        self._make_img_button(
-            act_row1,
-            "all_to_box",
-            self._on_all_to_box,
-            width=216,
-            height=34,
-            text="全部抓回盒 (All to Box)",
-            bg_rgb=(54, 72, 102),
-            border_rgb=(84, 108, 148),
-        ).pack(side=tk.LEFT)
-
         act_row2 = tk.Frame(right, bg="#1c2028")
-        act_row2.pack(fill=tk.X, pady=(0, 6))
+        act_row2.pack(fill=tk.X, pady=(0, 5))
         self._make_img_button(
             act_row2,
             "scan",
             self._on_rescan,
             width=216,
-            height=34,
+            height=32,
             text="重新视觉扫描 (Scan)",
             bg_rgb=(64, 70, 82),
             border_rgb=(98, 106, 122),
@@ -590,22 +727,22 @@ class InteractiveSortingApp:
         self._make_img_button(
             act_row2,
             "reset",
-            self._on_reset_boxes,
+            self._on_reset_workspace,
             width=216,
-            height=34,
+            height=32,
             text="随机重置三盒 (Reset)",
             bg_rgb=(112, 74, 48),
             border_rgb=(156, 104, 68),
         ).pack(side=tk.LEFT)
 
         toggle_row = tk.Frame(right, bg="#1c2028")
-        toggle_row.pack(fill=tk.X, pady=(0, 8))
+        toggle_row.pack(fill=tk.X, pady=(0, 6))
         self._make_img_button(
             toggle_row,
             "instant_toggle",
             self._on_toggle_instant_click,
             width=440,
-            height=30,
+            height=28,
             text="单击棋盘即执行: 关（双击立即执行）",
             bg_rgb=(44, 50, 62),
             border_rgb=(76, 86, 104),
@@ -616,7 +753,74 @@ class InteractiveSortingApp:
         self._status_label.pack(fill=tk.X)
 
         self._refresh_color_buttons()
+        self._apply_mode_ui()
         self.refresh_views(self._status_message)
+
+    def _apply_mode_ui(self) -> None:
+        is_gomoku = self._work_mode == "gomoku"
+        self._sorting_controls_frame.pack_forget()
+        self._gomoku_controls_frame.pack_forget()
+        if is_gomoku:
+            self._gomoku_controls_frame.pack(fill=tk.X)
+            self._board_renderer.reachable_coords = set(self._reachable_gomoku)
+            self._update_button_visual(
+                "tool_swap",
+                "当前: 电磁铁(五子棋) | 点击手动换装为平行夹爪",
+                440,
+                34,
+                bg_rgb=(32, 104, 128),
+                border_rgb=(90, 214, 240),
+            )
+            self._update_button_visual(
+                "reset",
+                "清空棋盘重置 (Reset)",
+                216,
+                32,
+                bg_rgb=(112, 74, 48),
+                border_rgb=(156, 104, 68),
+            )
+        else:
+            self._sorting_controls_frame.pack(fill=tk.X)
+            self._board_renderer.reachable_coords = set(self._reachable_sorting)
+            self._update_button_visual(
+                "tool_swap",
+                "当前: 平行夹爪(分拣) | 点击手动换装为电磁铁",
+                440,
+                34,
+                bg_rgb=(56, 76, 112),
+                border_rgb=(110, 178, 232),
+            )
+            self._update_button_visual(
+                "reset",
+                "随机重置三盒 (Reset)",
+                216,
+                32,
+                bg_rgb=(112, 74, 48),
+                border_rgb=(156, 104, 68),
+            )
+        self._refresh_stone_buttons()
+
+    def _refresh_stone_buttons(self) -> None:
+        b_active = self._selected_stone_color == "black"
+        self._update_button_visual(
+            "stone_black",
+            "● 供给黑子 (Black)" if b_active else "供给黑子 (Black)",
+            216,
+            34,
+            bg_rgb=(36, 40, 48),
+            fg_rgb=(245, 248, 252),
+            border_rgb=(255, 240, 120) if b_active else (90, 98, 112),
+        )
+        w_active = self._selected_stone_color == "white"
+        self._update_button_visual(
+            "stone_white",
+            "● 供给白子 (White)" if w_active else "供给白子 (White)",
+            216,
+            34,
+            bg_rgb=(218, 224, 232),
+            fg_rgb=(28, 32, 38),
+            border_rgb=(255, 240, 120) if w_active else (140, 150, 165),
+        )
 
     def _refresh_color_buttons(self) -> None:
         for color, text in (
@@ -630,7 +834,7 @@ class InteractiveSortingApp:
                 f"color_{color}",
                 text=f"● {text}" if is_active else text,
                 width=142,
-                height=36,
+                height=34,
                 bg_rgb=_COLOR_RGB[color],
                 fg_rgb=fg,
                 border_rgb=(255, 242, 120) if is_active else _COLOR_DARK_RGB[color],
@@ -641,8 +845,17 @@ class InteractiveSortingApp:
         if not self._closed:
             self.refresh_views(message, scan=scan)
 
-    def _render_status_banner(self, message: str, scan: WorkspaceDetectionResult | None) -> Image.Image:
-        width, height = 440, 86
+    def _on_gomoku_status(self, message: str, scan: GomokuWorkspaceDetectionResult | None) -> None:
+        self._status_message = message
+        if not self._closed:
+            self.refresh_views(message, scan=scan)
+
+    def _render_status_banner(
+        self,
+        message: str,
+        scan: WorkspaceDetectionResult | GomokuWorkspaceDetectionResult | None,
+    ) -> Image.Image:
+        width, height = 440, 82
         img = Image.new("RGB", (width, height), (22, 26, 34))
         draw = ImageDraw.Draw(img)
         draw.rounded_rectangle(
@@ -655,43 +868,55 @@ class InteractiveSortingApp:
         state_col = (255, 210, 90) if self._busy else (120, 224, 156)
         wrapped = _wrap_text(draw, prefix + message, font_main, width - 20)[:2]
         for idx, line in enumerate(wrapped):
-            draw.text((10, 8 + idx * 19), line, font=font_main, fill=state_col if idx == 0 else (230, 236, 245))
+            draw.text((10, 8 + idx * 18), line, font=font_main, fill=state_col if idx == 0 else (230, 236, 245))
 
-        coords_parts: list[str] = []
-        if scan is not None and scan.ok:
-            for c in CYLINDER_COLORS:
-                d = scan.detections.get(c)
-                if d is None:
-                    continue
-                if d.zone == "box":
-                    loc = f"B{d.box_index}"
-                else:
-                    loc = world_xy_to_nearest_chessboard_coord(d.xy_world) or "棋盘"
-                coords_parts.append(f"{_COLOR_CN[c]}:{loc}({d.xy_world[0]:.3f},{d.xy_world[1]:.3f})")
-        coord_line = "视觉坐标: " + ("  ".join(coords_parts) if coords_parts else "等待扫描")
-        draw.text((10, height - 26), coord_line, font=font_sub, fill=(168, 182, 204))
+        if self._work_mode == "gomoku" and isinstance(scan, GomokuWorkspaceDetectionResult) and scan.ok:
+            disp_txt = (
+                f"{'黑' if scan.dispenser_stone.color == 'black' else '白'}子"
+                if scan.dispenser_stone is not None
+                else "空"
+            )
+            coords_line = f"五子棋视觉: 取子器={disp_txt} | 盘面已落子={len(scan.board_stones)} 颗"
+        else:
+            coords_parts: list[str] = []
+            if isinstance(scan, WorkspaceDetectionResult) and scan.ok:
+                for c in CYLINDER_COLORS:
+                    d = scan.detections.get(c)
+                    if d is None:
+                        continue
+                    if d.zone == "box":
+                        loc = f"B{d.box_index}"
+                    else:
+                        loc = world_xy_to_nearest_chessboard_coord(d.xy_world) or "棋盘"
+                    coords_parts.append(f"{_COLOR_CN[c]}:{loc}({d.xy_world[0]:.3f},{d.xy_world[1]:.3f})")
+            coords_line = "视觉坐标: " + ("  ".join(coords_parts) if coords_parts else "等待扫描")
+        draw.text((10, height - 24), coords_line, font=font_sub, fill=(168, 182, 204))
         return img
 
     def refresh_views(
         self,
         message: str | None = None,
-        scan: WorkspaceDetectionResult | None = None,
+        scan: WorkspaceDetectionResult | GomokuWorkspaceDetectionResult | None = None,
     ) -> None:
         if self._closed:
             return
         if message is not None:
             self._status_message = message
-        cur_scan = (
-            scan
-            if scan is not None
-            else (self.session.last_scan if hasattr(self, "session") else None)
-        )
+        if scan is not None:
+            cur_scan = scan
+        elif self._work_mode == "gomoku" and hasattr(self, "gomoku_session"):
+            cur_scan = self.gomoku_session.last_scan
+        elif hasattr(self, "sorting_session"):
+            cur_scan = self.sorting_session.last_scan
+        else:
+            cur_scan = None
 
         # 1. Board map
         board_img = self._board_renderer.render(
             cur_scan,
             selected_color=self._selected_color,
             selected_target=self._selected_target,
+            work_mode=self._work_mode,
         )
         board_photo = ImageTk.PhotoImage(board_img)
         self._photos["board"] = board_photo
@@ -701,11 +926,11 @@ class InteractiveSortingApp:
         # 2. Wrist camera preview
         if cur_scan is not None and cur_scan.annotated_bgr is not None:
             rgb = cv2.cvtColor(cur_scan.annotated_bgr, cv2.COLOR_BGR2RGB)
-            cam_img = Image.fromarray(rgb).resize((440, 330), Image.Resampling.BILINEAR)
+            cam_img = Image.fromarray(rgb).resize((440, 300), Image.Resampling.BILINEAR)
         else:
-            cam_img = Image.new("RGB", (440, 330), (18, 22, 28))
+            cam_img = Image.new("RGB", (440, 300), (18, 22, 28))
             d = ImageDraw.Draw(cam_img)
-            d.text((150, 152), "等待首次腕部相机扫描...", font=load_cjk_font(14), fill=(150, 160, 176))
+            d.text((140, 140), "等待首次腕部相机扫描...", font=load_cjk_font(14), fill=(150, 160, 176))
         cam_photo = ImageTk.PhotoImage(cam_img)
         self._photos["cam"] = cam_photo
         self._cam_label.configure(image=cam_photo)
@@ -742,8 +967,43 @@ class InteractiveSortingApp:
             if not self._closed:
                 self.refresh_views(self._status_message)
 
+    def switch_mode(self, target_mode: str | None = None) -> None:
+        new_mode = (
+            ("gomoku" if self._work_mode == "sorting" else "sorting")
+            if target_mode is None
+            else target_mode.strip().lower()
+        )
+        if new_mode not in WORK_MODES:
+            raise ValueError(f"Unsupported mode {new_mode!r}")
+        if new_mode == self._work_mode:
+            return
+        new_tool = "gripper" if new_mode == "sorting" else "electromagnet"
+        self._status_message = f"正在退回安全换刀位并手动换装为{'平行夹爪' if new_tool == 'gripper' else '电磁铁'}..."
+        self.refresh_views(self._status_message)
+        self._backend.switch_tool(new_tool, park_first=True)
+        self._work_mode = new_mode
+        if new_mode == "gomoku":
+            self._command_var.set("H8")
+            self._backend.set_dispenser_color(self._selected_stone_color, refresh_now=True)
+            self._apply_mode_ui()
+            self.gomoku_session.scan_workspace()
+        else:
+            self._command_var.set(f"{self._selected_color}:{self._selected_target or 'H8'}")
+            self._apply_mode_ui()
+            self.sorting_session.scan_workspace()
+
+    def _on_switch_tool_clicked(self) -> None:
+        self._run_guarded(lambda: self.switch_mode())
+
+    def _on_set_dispenser_color(self, color: str) -> None:
+        if self._busy or self._closed or self._work_mode != "gomoku":
+            return
+        self._selected_stone_color = color
+        self._refresh_stone_buttons()
+        self._run_guarded(lambda: self.gomoku_session.set_dispenser_color(color))
+
     def _select_color(self, color: str) -> None:
-        if self._busy or self._closed:
+        if self._busy or self._closed or self._work_mode != "sorting":
             return
         self._selected_color = color
         self._refresh_color_buttons()
@@ -758,19 +1018,34 @@ class InteractiveSortingApp:
         if hit is None:
             return
         kind, val = hit
+        if kind == "dispenser":
+            if self._work_mode == "gomoku":
+                nxt = "white" if self._selected_stone_color == "black" else "black"
+                self._on_set_dispenser_color(nxt)
+            return
         if kind == "cylinder":
             self._select_color(val)
             return
         if kind == "unreachable":
             self.refresh_views(f"格点 {val} 超出垂直抓取臂展，请选择高亮可达格点")
             return
-        self._selected_target = val
-        spec = f"{self._selected_color}:{val}"
-        self._command_var.set(spec)
-        if self._instant_click_mode:
-            self._run_guarded(lambda: self.session.execute_spec(spec))
+        if self._work_mode == "gomoku":
+            if kind != "board":
+                return
+            self._selected_target = val
+            self._command_var.set(val)
+            if self._instant_click_mode:
+                self._run_guarded(lambda: self.gomoku_session.execute_moves(val))
+            else:
+                self.refresh_views(f"已选落子格点 {val}（双击或点击执行指令）")
         else:
-            self.refresh_views(f"已选目标 {spec}（双击或点击执行指令）")
+            self._selected_target = val
+            spec = f"{self._selected_color}:{val}"
+            self._command_var.set(spec)
+            if self._instant_click_mode:
+                self._run_guarded(lambda: self.sorting_session.execute_spec(spec))
+            else:
+                self.refresh_views(f"已选目标 {spec}（双击或点击执行指令）")
 
     def _on_board_double_click(self, event: tk.Event) -> None:
         if self._busy or self._closed:
@@ -779,34 +1054,58 @@ class InteractiveSortingApp:
         if hit is None:
             return
         kind, val = hit
+        if kind == "dispenser":
+            return
         if kind == "cylinder":
             self._select_color(val)
             return
         if kind == "unreachable":
             self.refresh_views(f"格点 {val} 超出垂直抓取臂展，请选择高亮可达格点")
             return
-        self._selected_target = val
-        spec = f"{self._selected_color}:{val}"
-        self._command_var.set(spec)
-        self._run_guarded(lambda: self.session.execute_spec(spec))
+        if self._work_mode == "gomoku":
+            if kind != "board":
+                return
+            self._selected_target = val
+            self._command_var.set(val)
+            self._run_guarded(lambda: self.gomoku_session.execute_moves(val))
+        else:
+            self._selected_target = val
+            spec = f"{self._selected_color}:{val}"
+            self._command_var.set(spec)
+            self._run_guarded(lambda: self.sorting_session.execute_spec(spec))
 
     def _on_run_command(self) -> None:
         spec = self._command_var.get().strip()
-        self._run_guarded(lambda: self.session.execute_spec(spec))
+        if self._work_mode == "gomoku":
+            self._run_guarded(lambda: self.gomoku_session.execute_moves(spec))
+        else:
+            self._run_guarded(lambda: self.sorting_session.execute_spec(spec))
 
     def _on_selected_to_box(self) -> None:
+        if self._work_mode != "sorting":
+            return
         spec = f"{self._selected_color}:BOX"
         self._command_var.set(spec)
-        self._run_guarded(lambda: self.session.execute_spec(spec))
+        self._run_guarded(lambda: self.sorting_session.execute_spec(spec))
 
     def _on_all_to_box(self) -> None:
-        self._run_guarded(lambda: self.session.return_all_to_boxes())
+        if self._work_mode != "sorting":
+            return
+        self._run_guarded(lambda: self.sorting_session.return_all_to_boxes())
 
     def _on_rescan(self) -> None:
-        self._run_guarded(lambda: self.session.scan_workspace())
+        if self._work_mode == "gomoku":
+            self._run_guarded(lambda: self.gomoku_session.scan_workspace())
+        else:
+            self._run_guarded(lambda: self.sorting_session.scan_workspace())
 
-    def _on_reset_boxes(self) -> None:
-        self._run_guarded(lambda: self.session.reset_random_boxes())
+    def _on_reset_workspace(self) -> None:
+        if self._work_mode == "gomoku":
+            self._run_guarded(
+                lambda: self.gomoku_session.reset_board(dispenser_color=self._selected_stone_color)
+            )
+        else:
+            self._run_guarded(lambda: self.sorting_session.reset_random_boxes())
 
     def _on_toggle_instant_click(self) -> None:
         if self._busy or self._closed:
@@ -819,14 +1118,19 @@ class InteractiveSortingApp:
         )
         bg = (36, 114, 92) if self._instant_click_mode else (44, 50, 62)
         bd = (72, 184, 148) if self._instant_click_mode else (76, 86, 104)
-        self._update_button_visual("instant_toggle", label, 440, 30, bg_rgb=bg, border_rgb=bd)
+        self._update_button_visual("instant_toggle", label, 440, 28, bg_rgb=bg, border_rgb=bd)
         self.refresh_views(label)
 
     def _on_close_request(self) -> None:
         self._closed = True
 
     def run_forever(self) -> None:
-        self._run_guarded(lambda: self.session.reset_random_boxes())
+        if self._work_mode == "gomoku":
+            self._run_guarded(
+                lambda: self.gomoku_session.reset_board(dispenser_color=self._selected_stone_color)
+            )
+        else:
+            self._run_guarded(lambda: self.sorting_session.reset_random_boxes())
         try:
             while not self._closed:
                 if self._backend._viewer is not None and not self._backend._viewer.is_running():

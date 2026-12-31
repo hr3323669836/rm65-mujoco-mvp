@@ -39,10 +39,12 @@
                   <inertial pos="0 0 -0.015" mass="0.150" diaginertia="1.2e-4 1.2e-4 1.0e-4"/>
                   <joint name="joint6" type="hinge" axis="0 0 1" range="-6.28 6.28" damping="1.5" armature="0.008"/>
                   <geom name="link6_geom" type="mesh" mesh="link6_6fb" rgba="0.30 0.36 0.48 1"/>
-                  <geom name="gripper_base" type="box" pos="0 0 0.015" size="0.022 0.032 0.015" rgba="0.20 0.22 0.25 1"/>
+                  <geom name="gripper_base" type="box" pos="0 0 0.015" size="0.022 0.032 0.015" rgba="0.20 0.22 0.25 1" contype="1" conaffinity="1"/>
                   <geom name="cam_housing" type="box" pos="0.06 0.0 0.020" size="0.016 0.016 0.012" rgba="0.15 0.15 0.18 1" contype="0" conaffinity="0"/>
                   <site name="tcp_site" pos="0.0 0.0 0.08" size="0.004" rgba="0.1 0.9 0.2 0.6"/>
+                  <site name="magnet_tcp_site" pos="0.0 0.0 0.076" size="0.003" rgba="0.1 0.8 0.9 0.5"/>
                   <camera name="wrist_cam" pos="0.06 0.0 0.035" quat="0 1 0 0" fovy="78.0"/>
+                  
                   
                 </body>
               </body>

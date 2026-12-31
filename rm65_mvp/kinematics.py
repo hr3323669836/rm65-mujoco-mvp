@@ -14,6 +14,7 @@ from rm65_mvp.config import (
     JOINT_UPPER,
     MAX_JOINT_VEL,
     R_DOWN,
+    TOOL_MODES,
 )
 
 
@@ -28,17 +29,38 @@ class IKResult:
 class ArmKinematics:
     """Kinematics solver operating on the isolated 6-DoF arm model (no scene objects)."""
 
-    def __init__(self, xml_path: Path = ARM_ONLY_XML) -> None:
+    def __init__(self, xml_path: Path = ARM_ONLY_XML, tool_mode: str = "gripper") -> None:
         self._model = mujoco.MjModel.from_xml_path(str(xml_path))
         self._data = mujoco.MjData(self._model)
-        self._tcp_id = mujoco.mj_name2id(
-            self._model, mujoco.mjtObj.mjOBJ_SITE, "tcp_site"
-        )
+        self._tcp_sites = {
+            "gripper": mujoco.mj_name2id(
+                self._model, mujoco.mjtObj.mjOBJ_SITE, "tcp_site"
+            ),
+            "electromagnet": mujoco.mj_name2id(
+                self._model, mujoco.mjtObj.mjOBJ_SITE, "magnet_tcp_site"
+            ),
+        }
         self._cam_id = mujoco.mj_name2id(
             self._model, mujoco.mjtObj.mjOBJ_CAMERA, "wrist_cam"
         )
-        if self._tcp_id < 0 or self._cam_id < 0:
+        if self._tcp_sites["gripper"] < 0 or self._cam_id < 0:
             raise ValueError("ARM_ONLY_XML must define tcp_site and wrist_cam")
+        if self._tcp_sites["electromagnet"] < 0:
+            self._tcp_sites["electromagnet"] = self._tcp_sites["gripper"]
+        self._tool_mode = "gripper"
+        self._tcp_id = self._tcp_sites["gripper"]
+        self.set_tool_mode(tool_mode)
+
+    @property
+    def tool_mode(self) -> str:
+        return self._tool_mode
+
+    def set_tool_mode(self, tool_mode: str) -> None:
+        mode = tool_mode.strip().lower()
+        if mode not in TOOL_MODES:
+            raise ValueError(f"Unsupported tool_mode {tool_mode!r}; expected one of {TOOL_MODES}")
+        self._tool_mode = mode
+        self._tcp_id = self._tcp_sites[mode]
 
     def _set_q(self, q: np.ndarray) -> None:
         q_arr = np.asarray(q, dtype=np.float64).reshape(6)

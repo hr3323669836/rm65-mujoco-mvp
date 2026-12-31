@@ -113,3 +113,38 @@ CYLINDER_RGBA: dict[str, tuple[float, float, float, float]] = {
     "yellow": (0.95, 0.88, 0.06, 1.0),
     "blue": (0.10, 0.38, 0.92, 1.0),
 }
+
+# --- Phase 3: Dual-tool manual mode switching & Gomoku electromagnet pick-and-place ---
+TOOL_MODES: tuple[str, ...] = ("gripper", "electromagnet")
+WORK_MODES: tuple[str, ...] = ("sorting", "gomoku")
+TOOL_TO_WORK_MODE: dict[str, str] = {
+    "gripper": "sorting",
+    "electromagnet": "gomoku",
+}
+
+ELECTROMAGNET_TCP_LOCAL_POS: tuple[float, float, float] = (0.000, 0.000, 0.076)
+TOOL_CHANGE_TCP_POS: np.ndarray = np.array([0.235, 0.000, 0.250], dtype=np.float64)
+GOMOKU_OVERVIEW_TCP_POS: np.ndarray = np.array([0.230, 0.000, 0.309], dtype=np.float64)
+GOMOKU_SCENE_XML: Path = ASSETS_DIR / "gomoku_scene.xml"
+
+# Fixed single-stone dispenser flush against yellow workmat +Y edge (Y = +0.211 m)
+DISPENSER_CENTER_XY: tuple[float, float] = (0.290, 0.233)
+DISPENSER_OUTER_SIZE: float = 0.044
+DISPENSER_WALL_THICKNESS: float = 0.004
+DISPENSER_FLOOR_Z: float = 0.002
+DISPENSER_RIM_Z: float = 0.005
+
+# Flat iron-core Gomoku stone geometry (Ø18x7 mm fits 21.43 mm board pitch with 3.43 mm gap)
+STONE_RADIUS: float = 0.009
+STONE_HEIGHT: float = 0.007
+STONE_MASS: float = 0.025
+STONE_COLORS: tuple[str, ...] = ("black", "white")
+STONE_RGBA: dict[str, tuple[float, float, float, float]] = {
+    "black": (0.08, 0.09, 0.11, 1.0),
+    "white": (0.96, 0.97, 0.99, 1.0),
+}
+STONE_POOL_PER_COLOR: int = 20
+
+DISPENSER_PICK_TCP_Z: float = 0.0096
+GOMOKU_BOARD_PLACE_TCP_Z: float = 0.0085
+GOMOKU_TRANSIT_Z: float = 0.125

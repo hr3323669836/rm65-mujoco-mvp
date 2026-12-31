@@ -15,6 +15,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Launch persistent MuJoCo 3D viewer + Tkinter interactive sorting console"
     )
+    parser.add_argument(
+        "--mode",
+        choices=("sorting", "gomoku"),
+        default="sorting",
+        help="Initial tool/work mode: 'sorting' (gripper) or 'gomoku' (electromagnet)",
+    )
     parser.add_argument("--seed", type=int, default=42, help="Random seed for box shuffling (default: 42)")
     parser.add_argument(
         "--no-3d-viewer",
@@ -29,6 +35,7 @@ def main(argv: list[str] | None = None) -> int:
         seed=args.seed,
         enable_3d_viewer=not args.no_3d_viewer,
         realtime_viewer=not args.no_3d_viewer,
+        initial_mode=args.mode,
     )
     app.run_forever()
     return 0

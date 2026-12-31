@@ -39,6 +39,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="When using --interactive, hide the MuJoCo 3D viewer window",
     )
     parser.add_argument(
+        "--mode",
+        choices=("sorting", "gomoku"),
+        default="sorting",
+        help="Tool/work mode: 'sorting' (parallel gripper) or 'gomoku' (electromagnet)",
+    )
+    parser.add_argument(
         "--episodes",
         type=int,
         default=10,
@@ -62,9 +68,23 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=_ROOT / "outputs" / "sorting",
         help="Directory to write annotated detection images, after-place snapshots, and sorting_summary.json",
     )
+    parser.add_argument(
+        "--record-video",
+        type=Path,
+        default=None,
+        help="Optional output .mp4 path to record a multi-view video of the simulation run",
+    )
+    parser.add_argument(
+        "--video-fps",
+        type=int,
+        default=30,
+        help="Frame rate for --record-video (default: 30)",
+    )
     args = parser.parse_args(argv)
     if args.episodes < 1:
         parser.error("--episodes must be >= 1")
+    if args.video_fps < 1:
+        parser.error("--video-fps must be >= 1")
     return args
 
 
@@ -93,6 +113,21 @@ def build_sorting_summary(episodes: int, successes: int, records: list[dict]) ->
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
+    if args.mode == "gomoku":
+        from scripts.run_gomoku_demo import main as gomoku_main
+
+        fwd: list[str] = ["--seed", str(args.seed)]
+        if args.interactive:
+            fwd.append("--interactive")
+            if args.no_3d_viewer:
+                fwd.append("--no-3d-viewer")
+        elif args.gui:
+            fwd.append("--gui")
+        else:
+            fwd.append("--headless")
+        if args.record_video is not None:
+            fwd.extend(["--record-video", str(args.record_video), "--video-fps", str(args.video_fps)])
+        return gomoku_main(fwd)
     if args.interactive:
         from rm65_mvp.interactive_gui import InteractiveSortingApp
 
@@ -100,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
             seed=args.seed,
             enable_3d_viewer=not args.no_3d_viewer,
             realtime_viewer=not args.no_3d_viewer,
+            initial_mode="sorting",
         )
         app.run_forever()
         return 0
@@ -152,6 +188,111 @@ def main(argv: list[str] | None = None) -> int:
     ext_cam.azimuth = 135.0
     ext_cam.elevation = -38.0
 
+    video_writer = None
+    vid_ext_renderer = None
+    vid_sub_renderer = None
+    recording_active = [False]
+    active_order_label = [""]
+    active_ep_idx = [0]
+    ep_step_count = [0]
+    prev_step_callback = backend._step_callback
+
+    def _capture_video_frame() -> None:
+        if video_writer is None or vid_ext_renderer is None or vid_sub_renderer is None:
+            return
+        canvas = np.full((720, 1280, 3), (24, 28, 36), dtype=np.uint8)
+
+        vid_ext_renderer.update_scene(backend._data, camera=vid_ext_cam)
+        canvas[:, :960, :] = vid_ext_renderer.render()
+
+        # Right panel: live wrist camera (320x240) + overhead view (320x240) + ASCII HUD
+        vid_sub_renderer.update_scene(backend._data, camera="wrist_cam")
+        wrist_rgb = vid_sub_renderer.render()
+        vid_sub_renderer.update_scene(backend._data, camera=vid_top_cam)
+        top_rgb = vid_sub_renderer.render()
+
+        cv2.putText(
+            canvas, "Wrist Camera (Eye-in-Hand)", (972, 23),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.54, (220, 228, 240), 1, cv2.LINE_AA,
+        )
+        canvas[34:274, 960:1280, :] = wrist_rgb
+
+        cv2.putText(
+            canvas, "Overhead Board View", (972, 297),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.54, (220, 228, 240), 1, cv2.LINE_AA,
+        )
+        canvas[308:548, 960:1280, :] = top_rgb
+
+        # Subtle vertical divider between main 3D view and sidebar
+        cv2.line(canvas, (960, 0), (960, 720), (58, 66, 80), 2)
+
+        sim_t = float(backend._data.time)
+        grip_mm = backend.get_gripper_opening() * 1000.0
+        cv2.putText(
+            canvas, "RM65-6fb Sorting", (976, 586),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.66, (120, 210, 255), 2, cv2.LINE_AA,
+        )
+        cv2.putText(
+            canvas, f"Order: {active_order_label[0]}", (976, 622),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.52, (245, 225, 110), 1, cv2.LINE_AA,
+        )
+        cv2.putText(
+            canvas, f"Episode: {active_ep_idx[0] + 1}/{args.episodes}", (976, 650),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.50, (210, 218, 230), 1, cv2.LINE_AA,
+        )
+        cv2.putText(
+            canvas, f"Sim Time: {sim_t:5.2f} s", (976, 678),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.50, (210, 218, 230), 1, cv2.LINE_AA,
+        )
+        cv2.putText(
+            canvas, f"Gripper: {grip_mm:5.1f} mm", (976, 706),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.50, (165, 235, 185), 1, cv2.LINE_AA,
+        )
+
+        video_writer.append_data(canvas)
+
+    if args.record_video is not None:
+        import imageio
+
+        args.record_video.parent.mkdir(parents=True, exist_ok=True)
+        video_writer = imageio.get_writer(
+            str(args.record_video),
+            fps=args.video_fps,
+            codec="libx264",
+            quality=8,
+            macro_block_size=16,
+            ffmpeg_params=["-pix_fmt", "yuv420p"],
+        )
+        vid_ext_renderer = mujoco.Renderer(backend._model, height=720, width=960)
+        vid_sub_renderer = mujoco.Renderer(backend._model, height=240, width=320)
+
+        vid_ext_cam = mujoco.MjvCamera()
+        mujoco.mjv_defaultFreeCamera(backend._model, vid_ext_cam)
+        vid_ext_cam.lookat[:] = np.array([0.22, -0.02, 0.18])
+        vid_ext_cam.distance = 1.14
+        vid_ext_cam.azimuth = 135.0
+        vid_ext_cam.elevation = -26.0
+
+        vid_top_cam = mujoco.MjvCamera()
+        mujoco.mjv_defaultFreeCamera(backend._model, vid_top_cam)
+        vid_top_cam.lookat[:] = np.array([0.29, -0.02, 0.02])
+        vid_top_cam.distance = 0.58
+        vid_top_cam.azimuth = 90.0
+        vid_top_cam.elevation = -89.0
+
+        frame_stride = max(1, int(round(1.0 / (backend._dt * args.video_fps))))
+
+        def _record_step_cb() -> None:
+            if prev_step_callback is not None:
+                prev_step_callback()
+            if not recording_active[0]:
+                return
+            if ep_step_count[0] % frame_stride == 0:
+                _capture_video_frame()
+            ep_step_count[0] += 1
+
+        backend._step_callback = _record_step_cb
+
     records: list[dict] = []
     successes = 0
 
@@ -174,9 +315,20 @@ def main(argv: list[str] | None = None) -> int:
                 if fixed_order is not None
                 else sample_random_sorting_order(rng, kin, count=3)
             )
+            order_desc = ",".join(f"{it.color}:{it.board_coord}" for it in order)
+            active_order_label[0] = order_desc
+            active_ep_idx[0] = ep
+            ep_step_count[0] = 0
 
             backend.reset_sorting_scene(spawn_map)
+            if video_writer is not None:
+                _capture_video_frame()
+                recording_active[0] = True
             res = runner.run_episode(order)
+            if video_writer is not None:
+                recording_active[0] = False
+                for _ in range(15):
+                    _capture_video_frame()
             final_poses = backend.get_eval_multicolor_poses()
 
             loc_errs_mm: dict[str, float] = {}
@@ -228,7 +380,6 @@ def main(argv: list[str] | None = None) -> int:
             after_path = args.output_dir / f"sorting_ep_{ep:02d}_after_place.png"
             cv2.imwrite(str(after_path), ext_bgr)
 
-            order_desc = ",".join(f"{it.color}:{it.board_coord}" for it in order)
             rec = {
                 "episode": ep,
                 "box_assignment": box_assignment,
@@ -291,8 +442,18 @@ def main(argv: list[str] | None = None) -> int:
             f"| mean_loc_err={loc_str} | mean_place_err={place_str} "
             f"| outputs saved to {args.output_dir}"
         )
+        if args.record_video is not None:
+            print(f"Video saved to {args.record_video}")
         return 0 if successes >= int(np.ceil(0.9 * args.episodes)) else 1
     finally:
+        recording_active[0] = False
+        backend._step_callback = prev_step_callback
+        if video_writer is not None:
+            video_writer.close()
+        if vid_sub_renderer is not None:
+            vid_sub_renderer.close()
+        if vid_ext_renderer is not None:
+            vid_ext_renderer.close()
         ext_renderer.close()
         backend.close()
         if args.gui:

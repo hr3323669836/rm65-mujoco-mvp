@@ -31,8 +31,14 @@ MUJOCO_GL=egl /home/chen/miniforge3/envs/so101-act-sim/bin/python scripts/run_so
 # 6. 指定自定义颜色顺序与 15x15 棋盘格点（如 红->天元H8、黄->星位D4、蓝->星位L12），支持 --gui 可视化
 /home/chen/miniforge3/envs/so101-act-sim/bin/python scripts/run_sorting_demo.py --gui --episodes 1 --order "red:H8,yellow:D4,blue:L12"
 
-# 7. 常驻 3D 视窗 + 图形交互控制台（点击选色/点棋盘/输入指令，支持盒<->棋盘双向抓放与全部归盒）
+# 7. 常驻 3D 视窗 + 双模式图形交互控制台（支持手动换装平行夹爪⇄电磁铁、积木分拣⇄五子棋落子）
 /home/chen/miniforge3/envs/so101-act-sim/bin/python scripts/run_sorting_demo.py --interactive
-# 或使用独立入口（加 --no-3d-viewer 可仅打开图形控制面板）
-/home/chen/miniforge3/envs/so101-act-sim/bin/python scripts/run_interactive_gui.py --seed 42
+# 或直接启动五子棋模式（加 --no-3d-viewer 可仅打开图形控制面板）
+/home/chen/miniforge3/envs/so101-act-sim/bin/python scripts/run_interactive_gui.py --mode gomoku --seed 42
+
+# 8. 五子棋电磁铁无头批量评测（固定单个取子器自动补子，默认 5 轮 × 每轮 3 子）
+MUJOCO_GL=egl /home/chen/miniforge3/envs/so101-act-sim/bin/python scripts/run_gomoku_demo.py --headless --episodes 5 --moves-per-episode 3 --seed 42 --output-dir outputs/gomoku
+
+# 9. 指定相邻落子坐标与供给棋子颜色（支持 --gui / --record-video）
+MUJOCO_GL=egl /home/chen/miniforge3/envs/so101-act-sim/bin/python scripts/run_gomoku_demo.py --gui --episodes 1 --moves "H8,H9,I8" --dispenser-color black
 ```

@@ -237,6 +237,15 @@ class MultiColorSortingRunner:
         return True, q_cur, "ok"
 
     def run_episode(self, order: list[PickOrderItem]) -> SortingEpisodeResult:
+        if getattr(self._backend, "tool_mode", "gripper") != "gripper":
+            return SortingEpisodeResult(
+                False,
+                "WRONG_TOOL_MODE",
+                "当前已安装电磁铁，请先手动切换为平行夹爪后再执行积木分拣",
+                [],
+                {},
+                None,
+            )
         if not order:
             return SortingEpisodeResult(
                 False, "VALIDATE_ORDER", "empty sorting order", [], {}, None
@@ -634,6 +643,10 @@ class InteractiveSortingSession:
 
     def execute_spec(self, spec: str) -> SortingEpisodeResult:
         last_img = self._last_scan.annotated_bgr if self._last_scan is not None else None
+        if getattr(self._backend, "tool_mode", "gripper") != "gripper":
+            msg = "当前已安装电磁铁，请先手动切换为平行夹爪后再执行积木分拣"
+            self._emit(msg)
+            return SortingEpisodeResult(False, "WRONG_TOOL_MODE", msg, [], {}, last_img)
         try:
             actions = parse_interactive_command(spec, self._kin)
         except ValueError as exc:
