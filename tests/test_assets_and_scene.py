@@ -1,7 +1,10 @@
 import os
 os.environ.setdefault("MUJOCO_GL", "egl")
 
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 import mujoco
 import numpy as np
 
@@ -19,7 +22,7 @@ from rm65_mvp.config import (
     WRIST_CAM_HEIGHT,
     WRIST_CAM_WIDTH,
 )
-from scripts.build_assets import build_all_assets
+from scripts.build_assets import build_all_assets, copy_meshes
 
 
 class TestAssetsAndScene(unittest.TestCase):
@@ -88,6 +91,13 @@ class TestAssetsAndScene(unittest.TestCase):
         renderer.close()
         self.assertEqual(rgb.shape, (720, 960, 3))
         self.assertGreater(int(rgb.max()), 30)
+
+    def test_copy_meshes_succeeds_without_external_ros2_dir_and_errors_if_both_missing(self):
+        with patch("scripts.build_assets.SOURCE_MESH_DIR", Path("/nonexistent/ros2_rm_robot/meshes")):
+            copy_meshes(ASSETS_DIR / "meshes")
+            with tempfile.TemporaryDirectory() as tmpdir:
+                with self.assertRaises(FileNotFoundError):
+                    copy_meshes(Path(tmpdir) / "empty_meshes")
 
 
 if __name__ == "__main__":

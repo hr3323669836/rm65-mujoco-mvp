@@ -1,0 +1,9 @@
+# Python >= 3.10 recommended (tested on Python 3.12, Ubuntu Linux x86_64)
+# For interactive Tkinter GUI on Ubuntu/Debian: sudo apt install python3-tk fonts-noto-cjk
+mujoco>=3.2.0,<4.0.0
+numpy>=1.26.0,<3.0.0
+scipy>=1.12.0,<2.0.0
+opencv-python>=4.8.0,<5.0.0
+Pillow>=10.0.0,<13.0.0
+imageio>=2.31.0,<3.0.0
+imageio-ffmpeg>=0.4.9,<1.0.0

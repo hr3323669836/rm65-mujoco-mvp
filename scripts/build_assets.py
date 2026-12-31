@@ -80,6 +80,12 @@ def copy_meshes(meshes_dir: Path) -> None:
     for fname in MESH_FILES:
         src = SOURCE_MESH_DIR / fname
         dst = meshes_dir / fname
+        if not src.exists():
+            if dst.exists():
+                continue
+            raise FileNotFoundError(
+                f"Mesh '{fname}' not found at external source '{src}' or bundled path '{dst}'"
+            )
         if not dst.exists() or src.stat().st_size != dst.stat().st_size:
             shutil.copy2(src, dst)
 

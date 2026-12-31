@@ -8,7 +8,15 @@
 
 ## 运行环境
 
-统一使用本机 `so101-act-sim` Conda 环境（Python 3.12 + MuJoCo 3.11 + OpenCV 4.13）：
+跨机器部署可直接安装依赖（Ubuntu 交互式 GUI 还需系统包 `python3-tk` 与 `fonts-noto-cjk`）：
+
+```bash
+pip install -r requirements.txt
+```
+
+本仓库已附带 `assets/meshes/*.STL` 模型网格，无外部 ROS2 目录也可直接运行 `build_assets.py` 与测试。项目设计文档、实施计划与硬件/协议资料已归档在 `docs/`（`docs/specs/`、`docs/plans/`、`docs/hardware/`）。
+
+本机默认使用 `so101-act-sim` Conda 环境（Python 3.12 + MuJoCo 3.11 + OpenCV 4.13）：
 
 ```bash
 cd /home/chen/桌面机械臂/rm65_mujoco_mvp
