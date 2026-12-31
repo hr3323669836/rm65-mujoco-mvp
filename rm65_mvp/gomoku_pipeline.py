@@ -17,6 +17,17 @@ from rm65_mvp.config import (
     STONE_HEIGHT,
     Z_MAT,
 )
+from rm65_mvp.gomoku_ai import (
+    AIMoveDecision,
+    BOARD_SIZE,
+    DIFFICULTY_CN,
+    DIFFICULTY_LEVELS,
+    EMPTY,
+    GomokuAI,
+    check_gomoku_winner,
+    detections_to_board_matrix,
+    diff_human_move,
+)
 from rm65_mvp.hal import ArmBackend, MuJoCoArmBackend
 from rm65_mvp.kinematics import ArmKinematics
 from rm65_mvp.perception import GomokuWorkspaceDetectionResult, locate_gomoku_stones
@@ -365,14 +376,29 @@ class GomokuPickPlaceRunner:
         )
 
 
+@dataclass
+class GomokuTurnResult:
+    ok: bool
+    reason: str
+    detected_human_move: str | None
+    ai_decision: AIMoveDecision | None
+    game_over: bool
+    winner: str | None
+    winning_line: list[str]
+    scan: GomokuWorkspaceDetectionResult | None
+
+
 class InteractiveGomokuSession:
-    """Persistent vision-guided session for manual-mode Gomoku stone pick-and-place."""
+    """Persistent vision-guided session for manual-mode pick-and-place and human-vs-AI gameplay."""
 
     def __init__(
         self,
         backend: MuJoCoArmBackend,
         kinematics: ArmKinematics | None = None,
         on_status: Callable[[str, GomokuWorkspaceDetectionResult | None], None] | None = None,
+        difficulty: str = "hard",
+        human_color: str = "black",
+        ai_seed: int = 42,
     ) -> None:
         self._backend = backend
         self._kin = (
@@ -383,6 +409,18 @@ class InteractiveGomokuSession:
         self._on_status = on_status
         self._last_scan: GomokuWorkspaceDetectionResult | None = None
         self._dispenser_color: str = "black"
+        self._reachable_coords: set[str] = list_reachable_gomoku_coords(self._kin)
+
+        self._ai = GomokuAI(difficulty=difficulty, time_budget_sec=0.35, seed=ai_seed)
+        self._human_color: str = "black" if human_color.strip().lower() != "white" else "white"
+        self._ai_color: str = "white" if self._human_color == "black" else "black"
+        self._known_board: np.ndarray = np.zeros((BOARD_SIZE, BOARD_SIZE), dtype=np.int8)
+        self._game_over: bool = False
+        self._winner: str | None = None
+        self._winning_line: list[str] = []
+        self._last_human_move: str | None = None
+        self._last_ai_decision: AIMoveDecision | None = None
+        self._move_count: int = 0
 
     @property
     def last_scan(self) -> GomokuWorkspaceDetectionResult | None:
@@ -391,6 +429,74 @@ class InteractiveGomokuSession:
     @property
     def dispenser_color(self) -> str:
         return self._dispenser_color
+
+    @property
+    def difficulty(self) -> str:
+        return self._ai.difficulty
+
+    @property
+    def human_color(self) -> str:
+        return self._human_color
+
+    @property
+    def ai_color(self) -> str:
+        return self._ai_color
+
+    @property
+    def game_over(self) -> bool:
+        return self._game_over
+
+    @property
+    def winner(self) -> str | None:
+        return self._winner
+
+    @property
+    def winning_line(self) -> list[str]:
+        return list(self._winning_line)
+
+    @property
+    def last_human_move(self) -> str | None:
+        return self._last_human_move
+
+    @property
+    def last_ai_decision(self) -> AIMoveDecision | None:
+        return self._last_ai_decision
+
+    @property
+    def move_count(self) -> int:
+        return self._move_count
+
+    @property
+    def known_board(self) -> np.ndarray:
+        return self._known_board.copy()
+
+    def set_difficulty(self, difficulty: str) -> None:
+        self._ai.set_difficulty(difficulty)
+        self._emit(f"已切换五子棋 AI 难度: {DIFFICULTY_CN[self._ai.difficulty]} ({self._ai.difficulty})")
+
+    def _configure_match_state(
+        self,
+        human_color: str,
+        difficulty: str | None = None,
+    ) -> None:
+        hcol = human_color.strip().lower()
+        if hcol not in STONE_COLORS:
+            raise ValueError(f"Unsupported human_color {human_color!r}")
+        if difficulty is not None:
+            self._ai.set_difficulty(difficulty)
+        self._human_color = hcol
+        self._ai_color = "white" if hcol == "black" else "black"
+        self._dispenser_color = self._ai_color
+        self._game_over = False
+        self._winner = None
+        self._winning_line = []
+        self._last_human_move = None
+        self._last_ai_decision = None
+        if self._last_scan is not None and self._last_scan.ok:
+            self._known_board = detections_to_board_matrix(self._last_scan.board_stones)
+        else:
+            self._known_board = np.zeros((BOARD_SIZE, BOARD_SIZE), dtype=np.int8)
+        self._move_count = int(np.count_nonzero(self._known_board != EMPTY))
 
     def _emit(self, message: str, scan: GomokuWorkspaceDetectionResult | None = None) -> None:
         if self._on_status is not None:
@@ -450,7 +556,172 @@ class InteractiveGomokuSession:
             dispenser_color=self._dispenser_color,
             keep_boxes=True,
         )
-        return self.scan_workspace()
+        scan = self.scan_workspace()
+        self._game_over = False
+        self._winner = None
+        self._winning_line = []
+        self._last_human_move = None
+        self._last_ai_decision = None
+        if scan.ok:
+            self._known_board = detections_to_board_matrix(scan.board_stones)
+        else:
+            self._known_board = np.zeros((BOARD_SIZE, BOARD_SIZE), dtype=np.int8)
+        self._move_count = int(np.count_nonzero(self._known_board != EMPTY))
+        return scan
+
+    def start_new_game(
+        self,
+        human_color: str = "black",
+        difficulty: str | None = None,
+        ai_opening_move: bool | None = None,
+    ) -> GomokuWorkspaceDetectionResult:
+        hcol = human_color.strip().lower()
+        if hcol not in STONE_COLORS:
+            raise ValueError(f"Unsupported human_color {human_color!r}")
+        if difficulty is not None:
+            self._ai.set_difficulty(difficulty)
+        ai_col = "white" if hcol == "black" else "black"
+        self.reset_board(dispenser_color=ai_col, board_stones=None)
+        self._configure_match_state(human_color=hcol, difficulty=self._ai.difficulty)
+
+        should_open = (hcol == "white") if ai_opening_move is None else bool(ai_opening_move)
+        if should_open and getattr(self._backend, "tool_mode", "gripper") == "electromagnet":
+            dec = self._ai.select_move(
+                self._known_board, self._ai_color, playable_coords=self._reachable_coords
+            )
+            self._emit(f"AI 先手开局: 正在吸取{'黑' if self._ai_color == 'black' else '白'}子落 {dec.coord}...")
+            runner = GomokuPickPlaceRunner(self._backend, self._kin)
+            res = runner.run_moves([dec.coord])
+            post_scan = self.scan_workspace()
+            if res.success and post_scan.ok:
+                self._last_ai_decision = dec
+                self._known_board = detections_to_board_matrix(post_scan.board_stones)
+                self._move_count = int(np.count_nonzero(self._known_board != EMPTY))
+                self._emit(
+                    f"AI 已落首子 {dec.coord}（{dec.tactical_note}），请点击棋盘空位落{'白' if hcol == 'white' else '黑'}子",
+                    post_scan,
+                )
+            else:
+                self._emit(f"AI 开局落子失败: {res.reason}", post_scan)
+            return post_scan
+
+        self._emit(
+            f"新对局就绪: 玩家执{'黑' if hcol == 'black' else '白'} | AI({DIFFICULTY_CN[self._ai.difficulty]})执{'黑' if ai_col == 'black' else '白'} | 点击棋盘空位落子",
+            self._last_scan,
+        )
+        return self._last_scan if self._last_scan is not None else self.scan_workspace()
+
+    def trigger_ai_reply_from_vision(self) -> GomokuTurnResult:
+        if getattr(self._backend, "tool_mode", "gripper") != "electromagnet":
+            msg = "当前已安装平行夹爪，请先手动切换为电磁铁后再进行五子棋对弈"
+            self._emit(msg)
+            return GomokuTurnResult(False, msg, None, None, self._game_over, self._winner, list(self._winning_line), self._last_scan)
+        if self._game_over:
+            msg = f"本局已结束（胜方: {self._winner or '平局'}），请点击新开局重置"
+            self._emit(msg)
+            return GomokuTurnResult(False, msg, None, None, True, self._winner, list(self._winning_line), self._last_scan)
+
+        scan = self.scan_workspace()
+        if not scan.ok:
+            return GomokuTurnResult(False, f"视觉扫描失败: {scan.reason}", None, None, False, None, [], scan)
+
+        curr_board = detections_to_board_matrix(scan.board_stones)
+        diff = diff_human_move(self._known_board, curr_board, self._human_color)
+        if not diff.ok or diff.new_human_coord is None:
+            self._emit(f"盘面检测异常: {diff.reason}", scan)
+            return GomokuTurnResult(False, diff.reason, None, None, False, None, [], scan)
+
+        # Strictly trust only visually detected matrix
+        self._known_board = curr_board
+        self._last_human_move = diff.new_human_coord
+        self._move_count = int(np.count_nonzero(self._known_board != EMPTY))
+
+        winner, win_line = check_gomoku_winner(self._known_board)
+        if winner is not None:
+            self._game_over = True
+            self._winner = winner
+            self._winning_line = win_line
+            msg = f"玩家落子 {diff.new_human_coord} 并达成五连胜！"
+            self._emit(msg, scan)
+            return GomokuTurnResult(True, msg, diff.new_human_coord, None, True, winner, list(win_line), scan)
+
+        # Check draw (no reachable empty cell left for AI)
+        empty_playable = {
+            coord for coord in self._reachable_coords
+            if int(self._known_board[_VALID_COLS.index(coord[0]), int(coord[1:]) - 1]) == EMPTY
+        }
+        if not empty_playable:
+            self._game_over = True
+            self._winner = "draw"
+            msg = "棋盘可达格点已满，本局平局"
+            self._emit(msg, scan)
+            return GomokuTurnResult(True, msg, diff.new_human_coord, None, True, "draw", [], scan)
+
+        dec = self._ai.select_move(
+            self._known_board, self._ai_color, playable_coords=self._reachable_coords
+        )
+        self._emit(
+            f"识别玩家落子 {diff.new_human_coord} | AI({DIFFICULTY_CN[self._ai.difficulty]})应子 {dec.coord} ({dec.tactical_note}, {dec.elapsed_ms:.0f}ms)",
+            scan,
+        )
+
+        runner = GomokuPickPlaceRunner(self._backend, self._kin)
+        res = runner.run_moves([dec.coord])
+        if not res.success:
+            msg = f"AI 物理应子失败 ({res.stage_reached}): {res.reason}"
+            self._emit(msg, self._last_scan)
+            return GomokuTurnResult(False, msg, diff.new_human_coord, dec, False, None, [], self._last_scan)
+
+        post_scan = self.scan_workspace()
+        if post_scan.ok:
+            self._known_board = detections_to_board_matrix(post_scan.board_stones)
+        self._last_ai_decision = dec
+        self._move_count = int(np.count_nonzero(self._known_board != EMPTY))
+
+        winner_ai, win_line_ai = check_gomoku_winner(self._known_board)
+        if winner_ai is not None:
+            self._game_over = True
+            self._winner = winner_ai
+            self._winning_line = win_line_ai
+            msg = f"AI 落子 {dec.coord} ({dec.tactical_note}) 达成五连胜！"
+            self._emit(msg, post_scan)
+            return GomokuTurnResult(True, msg, diff.new_human_coord, dec, True, winner_ai, list(win_line_ai), post_scan)
+
+        msg = (
+            f"玩家:{diff.new_human_coord} → AI:{dec.coord} ({dec.tactical_note}) | "
+            f"AI胜率:{dec.win_prob * 100:.1f}% ({dec.elapsed_ms:.0f}ms)"
+        )
+        self._emit(msg, post_scan)
+        return GomokuTurnResult(True, msg, diff.new_human_coord, dec, False, None, [], post_scan)
+
+    def play_human_stone_and_ai_reply(self, human_coord: str) -> GomokuTurnResult:
+        """Spawn a human stone directly on the chessboard, then let the robot discover it via vision and reply physically."""
+        if getattr(self._backend, "tool_mode", "gripper") != "electromagnet":
+            msg = "当前已安装平行夹爪，请先手动切换为电磁铁后再进行五子棋对弈"
+            self._emit(msg)
+            return GomokuTurnResult(False, msg, None, None, self._game_over, self._winner, list(self._winning_line), self._last_scan)
+        if self._game_over:
+            msg = f"本局已结束（胜方: {self._winner or '平局'}），请点击新开局重置"
+            self._emit(msg)
+            return GomokuTurnResult(False, msg, None, None, True, self._winner, list(self._winning_line), self._last_scan)
+
+        norm_coord = human_coord.strip().upper()
+        try:
+            target_xy = chessboard_coord_to_world_xy(norm_coord)
+        except ValueError as exc:
+            msg = str(exc)
+            self._emit(msg)
+            return GomokuTurnResult(False, msg, None, None, False, None, [], self._last_scan)
+
+        try:
+            # ONLY used to physically materialize the human stone; NEVER leaked to known_board or AI!
+            self._backend.spawn_human_gomoku_stone(self._human_color, target_xy)
+        except ValueError:
+            msg = f"格点 {norm_coord} 已有棋子，请选择空位"
+            self._emit(msg)
+            return GomokuTurnResult(False, msg, None, None, False, None, [], self._last_scan)
+
+        return self.trigger_ai_reply_from_vision()
 
     def execute_moves(self, spec: str | list[str]) -> GomokuEpisodeResult:
         last_img = self._last_scan.annotated_bgr if self._last_scan is not None else None

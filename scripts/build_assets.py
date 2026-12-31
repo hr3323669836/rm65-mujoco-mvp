@@ -507,7 +507,7 @@ def write_gomoku_scene_xml(xml_path: Path = GOMOKU_SCENE_XML) -> None:
         r, g, b, a = STONE_RGBA[color]
         park_y = -2.30 if color == "black" else -2.45
         for idx in range(STONE_POOL_PER_COLOR):
-            park_x = -2.0 - 0.05 * idx
+            park_x = -2.0 - 0.045 * idx
             name = f"stone_{color}_{idx:02d}"
             stones_xml_parts.append(
                 f"""    <body name="{name}" pos="{park_x:.3f} {park_y:.3f} 0.010">
@@ -541,6 +541,9 @@ def write_gomoku_scene_xml(xml_path: Path = GOMOKU_SCENE_XML) -> None:
     <light name="top_light2" pos="0.35 -0.25 1.20" dir="0 0.1 -1" diffuse="0.50 0.50 0.50" specular="0.05 0.05 0.05" castshadow="false"/>
 
     <geom name="table_top" type="box" pos="0.30 0.00 -0.025" size="0.45 0.42 0.025" rgba="0.32 0.34 0.37 1" friction="0.9 0.01 0.001"/>
+
+    <!-- Invisible off-table static shelf keeping up to 120 parked Gomoku stones at rest -->
+    <geom name="stone_park_shelf" type="box" pos="-3.35 -2.38 0.000" size="1.55 0.25 0.005" rgba="0.2 0.2 0.2 0" contype="1" conaffinity="1"/>
 
     <geom name="workmat" type="box" pos="{mx} {my} 0.0005" size="{WORKMAT_HALF_EXTENT} {WORKMAT_HALF_EXTENT} 0.0005"
           material="workmat_mat" friction="1.0 0.02 0.002"/>

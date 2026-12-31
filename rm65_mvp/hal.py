@@ -52,6 +52,19 @@ class ArmBackend(ABC):
     ) -> None:
         """Execute a smooth speed-limited joint move and settle."""
 
+    def stream_joint_target(
+        self,
+        q_target: np.ndarray,
+        duration_sec: float,
+        max_vel: float = MAX_JOINT_VEL,
+    ) -> None:
+        """Stream a continuous constant-velocity slice toward q_target without inter-slice settling."""
+        self.move_joints(q_target, max_vel=max_vel, settle_sec=0.0)
+
+    def stop_motion(self, settle_sec: float = 0.05) -> None:
+        """Smoothly halt active motion and hold the current measured joint configuration."""
+        self.move_joints(self.get_joint_positions(), max_vel=MAX_JOINT_VEL, settle_sec=settle_sec)
+
     @abstractmethod
     def set_gripper(self, opening_m: float, hold_sec: float = 0.35) -> None:
         """Command parallel jaw opening width (m) in [0.0, 0.060] and hold."""
@@ -251,7 +264,7 @@ class MuJoCoArmBackend(ArmBackend):
                     jid = mujoco.mj_name2id(
                         self._model, mujoco.mjtObj.mjOBJ_JOINT, f"{bname}_joint"
                     )
-                    park_xyz = (-2.0 - 0.05 * idx, park_y, 0.010)
+                    park_xyz = (-2.0 - 0.045 * idx, park_y, 0.010)
                     self._stone_pools[color].append(
                         (
                             bid,
@@ -333,7 +346,9 @@ class MuJoCoArmBackend(ArmBackend):
         half_h = 0.5 * STONE_HEIGHT
         best = None
         for color, pool in self._stone_pools.items():
-            for idx, (bid, _, vadr, _) in enumerate(pool):
+            # Only inspect allocated stones (active dispenser + board) to keep 120-stone stepping fast
+            allocated = self._stone_pool_cursor[color]
+            for idx, (bid, _, vadr, _) in enumerate(pool[:allocated]):
                 st_p = self._data.xpos[bid]
                 st_rot = self._data.xmat[bid].reshape(3, 3)
                 st_up = st_rot[:, 2] if float(np.dot(st_rot[:, 2], -pole_out)) >= 0.0 else -st_rot[:, 2]
@@ -670,6 +685,41 @@ class MuJoCoArmBackend(ArmBackend):
         self._data.ctrl[self._act_ids] = traj[-1]
         self._step_physics(int(round(settle_sec / self._dt)))
 
+    def stream_joint_target(
+        self,
+        q_target: np.ndarray,
+        duration_sec: float,
+        max_vel: float = MAX_JOINT_VEL,
+    ) -> None:
+        q_goal = np.clip(
+            np.asarray(q_target, dtype=np.float64).reshape(6),
+            JOINT_LOWER,
+            JOINT_UPPER,
+        )
+        q_meas = self.get_joint_positions()
+        q_ctrl = self._data.ctrl[self._act_ids].copy()
+        # Continue from the previous ctrl setpoint when tracking closely to avoid 25 Hz PD-lag ripple.
+        q_cmd_start = q_ctrl if float(np.max(np.abs(q_ctrl - q_meas))) <= 0.16 else q_meas
+        vel_cap = min(max(float(max_vel), 1e-3), MAX_JOINT_VEL)
+        max_delta = float(np.max(np.abs(q_goal - q_cmd_start)))
+        eff_dur = max(
+            float(duration_sec),
+            (max_delta / vel_cap) if max_delta > 1e-9 else 0.0,
+            self._dt,
+        )
+        n_steps = max(1, int(round(eff_dur / self._dt)))
+        for i in range(1, n_steps + 1):
+            alpha = i / n_steps
+            self._data.ctrl[self._act_ids] = (1.0 - alpha) * q_cmd_start + alpha * q_goal
+            self._step_physics(1)
+
+    def stop_motion(self, settle_sec: float = 0.05) -> None:
+        # Latch measured position without zeroing qvel so PD damping stops smoothly with no drop impulse.
+        q_hold = np.clip(self.get_joint_positions(), JOINT_LOWER, JOINT_UPPER)
+        self._data.ctrl[self._act_ids] = q_hold
+        n_steps = max(1, int(round(max(0.0, float(settle_sec)) / self._dt)))
+        self._step_physics(n_steps)
+
     def set_gripper(self, opening_m: float, hold_sec: float = 0.35) -> None:
         if self._tool_mode != "gripper":
             raise RuntimeError(
@@ -732,6 +782,44 @@ class MuJoCoArmBackend(ArmBackend):
             color: self._data.xpos[bid].copy()
             for color, (bid, _, _) in self._multi_cyl_ids.items()
         }
+
+    def spawn_human_gomoku_stone(
+        self,
+        color: str,
+        board_xy: tuple[float, float],
+        settle_sec: float = 0.04,
+    ) -> None:
+        """Directly materialize a physical human stone onto the chessboard without stealing the dispenser stone."""
+        if not self._has_gomoku_stones:
+            raise RuntimeError("Loaded MJCF scene does not contain Gomoku stone pools")
+        norm = color.strip().lower()
+        if norm not in STONE_COLORS:
+            raise ValueError(f"Unsupported stone color {color!r}; expected one of {STONE_COLORS}")
+
+        wx, wy = float(board_xy[0]), float(board_xy[1])
+        for pool in self._stone_pools.values():
+            for bid, _, _, _ in pool:
+                pos = self._data.xpos[bid]
+                if float(pos[0]) > 0.0 and float(pos[2]) < 0.030:
+                    if float(np.hypot(pos[0] - wx, pos[1] - wy)) < 0.012:
+                        raise ValueError(
+                            f"Board position ({wx:.3f}, {wy:.3f}) m is already occupied"
+                        )
+
+        pool = self._stone_pools[norm]
+        cursor = self._stone_pool_cursor[norm]
+        if cursor >= len(pool):
+            raise RuntimeError(f"Stone pool exhausted for color {norm!r}")
+
+        _, qadr, vadr, _ = pool[cursor]
+        self._stone_pool_cursor[norm] = cursor + 1
+        sz = Z_MAT + 0.5 * STONE_HEIGHT
+        self._data.qpos[qadr : qadr + 7] = np.array(
+            [wx, wy, sz, 1.0, 0.0, 0.0, 0.0], dtype=np.float64
+        )
+        self._data.qvel[vadr : vadr + 6] = 0.0
+        mujoco.mj_forward(self._model, self._data)
+        self._step_physics(max(1, int(round(settle_sec / self._dt))))
 
     def get_eval_gomoku_stones(self) -> dict[str, list[tuple[np.ndarray, float]]]:
         """Return true {color: [(pos_3, z_up), ...]} strictly for tests/evaluation metrics."""

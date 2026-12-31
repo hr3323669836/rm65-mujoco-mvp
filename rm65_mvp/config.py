@@ -143,7 +143,7 @@ STONE_RGBA: dict[str, tuple[float, float, float, float]] = {
     "black": (0.08, 0.09, 0.11, 1.0),
     "white": (0.96, 0.97, 0.99, 1.0),
 }
-STONE_POOL_PER_COLOR: int = 20
+STONE_POOL_PER_COLOR: int = 60
 
 DISPENSER_PICK_TCP_Z: float = 0.0096
 GOMOKU_BOARD_PLACE_TCP_Z: float = 0.0085

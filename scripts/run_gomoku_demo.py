@@ -63,6 +63,23 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Stone color supplied by the fixed single-stone dispenser (default: black)",
     )
     parser.add_argument(
+        "--vs-ai",
+        action="store_true",
+        help="Run Option-B Human-vs-AI physical match loop (direct human spawn -> vision diff -> AI physical reply)",
+    )
+    parser.add_argument(
+        "--difficulty",
+        choices=("easy", "medium", "hard"),
+        default="hard",
+        help="Gomoku AI difficulty when --vs-ai is set (default: hard)",
+    )
+    parser.add_argument(
+        "--human-moves",
+        type=str,
+        default=None,
+        help="Optional comma-separated human test moves for --vs-ai (otherwise uses an 'easy' sparring bot)",
+    )
+    parser.add_argument(
         "--seed",
         type=int,
         default=42,
@@ -279,6 +296,177 @@ def main(argv: list[str] | None = None) -> int:
 
     records: list[dict] = []
     successes = 0
+
+    if args.vs_ai:
+        from rm65_mvp.gomoku_ai import EMPTY, GomokuAI, coord_to_rc
+        from rm65_mvp.gomoku_pipeline import (
+            InteractiveGomokuSession,
+            is_stone_at_board_target,
+            list_reachable_gomoku_coords,
+            parse_gomoku_moves,
+        )
+        from rm65_mvp.sorting_pipeline import chessboard_coord_to_world_xy
+
+        session = InteractiveGomokuSession(
+            backend,
+            kinematics=kin,
+            difficulty=args.difficulty,
+            human_color="black",
+            ai_seed=args.seed,
+        )
+        reachable = list_reachable_gomoku_coords(kin)
+        fixed_human = (
+            [c for c, _ in parse_gomoku_moves(args.human_moves, kin)]
+            if args.human_moves is not None
+            else None
+        )
+        try:
+            for ep in range(args.episodes):
+                ep_step_count[0] = 0
+                active_ep_idx[0] = ep
+                sparring = GomokuAI(difficulty="easy", time_budget_sec=0.10, seed=args.seed + 100 + ep)
+                session.start_new_game(human_color="black", difficulty=args.difficulty)
+                turns: list[dict] = []
+                loc_errs_mm: list[float] = []
+                place_errs_mm: list[float] = []
+                ep_ok = True
+                n_rounds = len(fixed_human) if fixed_human is not None else args.moves_per_episode
+
+                if video_writer is not None:
+                    _capture_video_frame()
+                    recording_active[0] = True
+
+                for r_idx in range(n_rounds):
+                    if session.game_over:
+                        break
+                    if fixed_human is not None:
+                        h_coord = fixed_human[r_idx]
+                    else:
+                        h_coord = sparring.select_move(
+                            session.known_board, "black", playable_coords=reachable
+                        ).coord
+                    active_moves_label[0] = f"H:{h_coord}"
+                    t_sim0 = float(backend._data.time)
+                    turn_res = session.play_human_stone_and_ai_reply(h_coord)
+                    sim_turn_sec = round(float(backend._data.time) - t_sim0, 2)
+                    if not turn_res.ok:
+                        ep_ok = False
+                        turns.append(
+                            {
+                                "round": r_idx,
+                                "human_coord": h_coord,
+                                "detected_human_move": turn_res.detected_human_move,
+                                "ai_move": None,
+                                "sim_turn_time_sec": sim_turn_sec,
+                                "ok": False,
+                                "reason": turn_res.reason,
+                            }
+                        )
+                        break
+
+                    ai_coord = turn_res.ai_decision.coord if turn_res.ai_decision is not None else None
+                    perr = None
+                    if ai_coord is not None:
+                        tx, ty = chessboard_coord_to_world_xy(ai_coord)
+                        white_stones = backend.get_eval_gomoku_stones()["white"]
+                        nearest = min(
+                            white_stones,
+                            key=lambda pair: float(np.hypot(pair[0][0] - tx, pair[0][1] - ty)),
+                        )
+                        perr = round(float(np.hypot(nearest[0][0] - tx, nearest[0][1] - ty) * 1000.0), 2)
+                        place_errs_mm.append(perr)
+                        if not is_stone_at_board_target(nearest[0], nearest[1], (tx, ty), xy_tol=0.005):
+                            ep_ok = False
+                    if sim_turn_sec >= 30.0:
+                        ep_ok = False
+
+                    turns.append(
+                        {
+                            "round": r_idx,
+                            "detected_human_move": turn_res.detected_human_move,
+                            "ai_move": ai_coord,
+                            "ai_win_prob": turn_res.ai_decision.win_prob if turn_res.ai_decision is not None else None,
+                            "ai_elapsed_ms": turn_res.ai_decision.elapsed_ms if turn_res.ai_decision is not None else None,
+                            "ai_note": turn_res.ai_decision.tactical_note if turn_res.ai_decision is not None else None,
+                            "sim_turn_time_sec": sim_turn_sec,
+                            "placement_error_mm": perr,
+                            "ok": True,
+                        }
+                    )
+
+                if video_writer is not None:
+                    recording_active[0] = False
+                    for _ in range(15):
+                        _capture_video_frame()
+
+                white_stones = backend.get_eval_gomoku_stones()["white"]
+                disp_refreshed = any(
+                    float(np.hypot(pos[0] - DISPENSER_CENTER_XY[0], pos[1] - DISPENSER_CENTER_XY[1])) <= 0.025
+                    and float(pos[2]) < 0.030
+                    for pos, _ in white_stones
+                )
+                ep_ok = bool(ep_ok and disp_refreshed and len(turns) > 0)
+                if ep_ok:
+                    successes += 1
+
+                if session.last_scan is not None and session.last_scan.annotated_bgr is not None:
+                    cv2.imwrite(
+                        str(args.output_dir / f"gomoku_ep_{ep:02d}_detection.png"),
+                        session.last_scan.annotated_bgr,
+                    )
+                ext_renderer.update_scene(backend._data, camera=ext_cam)
+                ext_bgr = cv2.cvtColor(ext_renderer.render(), cv2.COLOR_RGB2BGR)
+                cv2.imwrite(str(args.output_dir / f"gomoku_ep_{ep:02d}_after_place.png"), ext_bgr)
+
+                rec = {
+                    "episode": ep,
+                    "mode": "vs_ai",
+                    "difficulty": args.difficulty,
+                    "turns": turns,
+                    "localization_errors_mm": loc_errs_mm,
+                    "placement_errors_mm": place_errs_mm,
+                    "dispenser_auto_refreshed": disp_refreshed,
+                    "winner": session.winner,
+                    "success": ep_ok,
+                }
+                records.append(rec)
+                avg_t = sum(t["sim_turn_time_sec"] for t in turns) / max(1, len(turns))
+                avg_p = f"{sum(place_errs_mm)/len(place_errs_mm):.2f}mm" if place_errs_mm else "N/A"
+                print(
+                    f"[vs-AI Ep {ep + 1:02d}/{args.episodes:02d}] diff={args.difficulty} "
+                    f"turns={len(turns)} avg_turn={avg_t:.2f}s place_err={avg_p} "
+                    f"refreshed={disp_refreshed} status={'PASS' if ep_ok else 'FAIL'}"
+                )
+
+            summary = build_gomoku_summary(args.episodes, successes, records)
+            summary_path = args.output_dir / "gomoku_summary.json"
+            summary_path.write_text(
+                json.dumps(summary, indent=2, ensure_ascii=False, allow_nan=False),
+                encoding="utf-8",
+            )
+            place_str = (
+                f"{summary['mean_placement_error_mm']:.2f} mm"
+                if summary["mean_placement_error_mm"] is not None
+                else "N/A"
+            )
+            print(
+                f"\nvs-AI Summary: {successes}/{args.episodes} ({summary['success_rate'] * 100:.1f}%) "
+                f"| mean_place_err={place_str} | outputs saved to {args.output_dir}"
+            )
+            return 0 if successes >= int(np.ceil(0.9 * args.episodes)) else 1
+        finally:
+            recording_active[0] = False
+            backend._step_callback = prev_step_callback
+            if video_writer is not None:
+                video_writer.close()
+            if vid_sub_renderer is not None:
+                vid_sub_renderer.close()
+            if vid_ext_renderer is not None:
+                vid_ext_renderer.close()
+            ext_renderer.close()
+            backend.close()
+            if args.gui:
+                cv2.destroyAllWindows()
 
     try:
         for ep in range(args.episodes):

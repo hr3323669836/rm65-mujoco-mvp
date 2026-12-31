@@ -14,18 +14,28 @@ from PIL import Image, ImageDraw, ImageFont, ImageTk
 from rm65_mvp.config import (
     CHESSBOARD_SIZE,
     CYLINDER_COLORS,
+    DISPENSER_CENTER_XY,
     GOMOKU_SCENE_XML,
     SORTING_WORKMAT_CENTER_XY,
     SUPPLY_BOX_CENTERS_XY,
     SUPPLY_BOX_OUTER_SIZE,
     WORK_MODES,
 )
+from rm65_mvp.gomoku_ai import DIFFICULTY_CN, DIFFICULTY_LEVELS
 from rm65_mvp.gomoku_pipeline import (
     InteractiveGomokuSession,
     list_reachable_gomoku_coords,
 )
 from rm65_mvp.hal import MuJoCoArmBackend
 from rm65_mvp.kinematics import ArmKinematics
+from rm65_mvp.manual_control import (
+    JOG_SPEED_PRESETS,
+    JOINT_LABELS_CN,
+    JOINT_SHORT_NAMES_CN,
+    ManualJogController,
+    ManualJogResult,
+    ManualTelemetry,
+)
 from rm65_mvp.perception import GomokuWorkspaceDetectionResult, WorkspaceDetectionResult
 from rm65_mvp.sorting_pipeline import (
     InteractiveSortingSession,
@@ -200,6 +210,10 @@ class BoardMapRenderer:
         selected_color: str = "red",
         selected_target: str | None = None,
         work_mode: str = "sorting",
+        last_human_move: str | None = None,
+        last_ai_move: str | None = None,
+        winning_line: list[str] | None = None,
+        tcp_xyz: tuple[float, float, float] | None = None,
     ) -> Image.Image:
         img = Image.new("RGB", (self.width, self.height), (28, 32, 40))
         draw = ImageDraw.Draw(img)
@@ -343,6 +357,31 @@ class BoardMapRenderer:
                         outline=out_col,
                         width=2,
                     )
+            # Highlight last human / AI moves & 5-in-a-row winning line
+            if last_human_move and len(last_human_move) >= 2 and last_human_move[0] in _VALID_COLS and last_human_move[1:].isdigit():
+                rn = int(last_human_move[1:])
+                if 1 <= rn <= 15:
+                    hx, hy = self._coord_to_px(_VALID_COLS.index(last_human_move[0]), rn - 1)
+                    draw.ellipse((hx - 13, hy - 13, hx + 13, hy + 13), outline=(70, 225, 255), width=2)
+                    draw.ellipse((hx - 3, hy - 3, hx + 3, hy + 3), fill=(70, 225, 255))
+            if last_ai_move and len(last_ai_move) >= 2 and last_ai_move[0] in _VALID_COLS and last_ai_move[1:].isdigit():
+                rn = int(last_ai_move[1:])
+                if 1 <= rn <= 15:
+                    ax, ay = self._coord_to_px(_VALID_COLS.index(last_ai_move[0]), rn - 1)
+                    draw.ellipse((ax - 13, ay - 13, ax + 13, ay + 13), outline=(255, 110, 70), width=2)
+                    draw.ellipse((ax - 3, ay - 3, ax + 3, ay + 3), fill=(255, 110, 70))
+            if winning_line and len(winning_line) >= 5:
+                pts: list[tuple[float, float]] = []
+                for wcoord in winning_line:
+                    tok = wcoord.strip().upper()
+                    if len(tok) >= 2 and tok[0] in _VALID_COLS and tok[1:].isdigit():
+                        rn = int(tok[1:])
+                        if 1 <= rn <= 15:
+                            pts.append(self._coord_to_px(_VALID_COLS.index(tok[0]), rn - 1))
+                if len(pts) >= 2:
+                    draw.line((pts[0][0], pts[0][1], pts[-1][0], pts[-1][1]), fill=(255, 215, 64), width=4)
+                for wx_p, wy_p in pts:
+                    draw.ellipse((wx_p - 13, wy_p - 13, wx_p + 13, wy_p + 13), outline=(255, 215, 64), width=3)
         elif scan is not None and scan.ok and isinstance(scan, WorkspaceDetectionResult):
             for color in CYLINDER_COLORS:
                 det = scan.detections.get(color)
@@ -373,11 +412,59 @@ class BoardMapRenderer:
                     fill=txt_col,
                 )
 
+        # Live TCP reticle overlay for manual teach-pendant visual guidance
+        if tcp_xyz is not None:
+            wx_t, wy_t, wz_t = float(tcp_xyz[0]), float(tcp_xyz[1]), float(tcp_xyz[2])
+            zone_t = "box" if wy_t < -0.111 else "board"
+            px_t, py_t = self._world_to_px((wx_t, wy_t), zone_t)
+            if 12.0 <= px_t <= self.width - 12.0 and 28.0 <= py_t <= self.height - 32.0:
+                mag_col = (232, 92, 245)
+                r_tcp = 9.0
+                draw.ellipse(
+                    (px_t - r_tcp, py_t - r_tcp, px_t + r_tcp, py_t + r_tcp),
+                    outline=mag_col,
+                    width=2,
+                )
+                draw.polygon(
+                    [
+                        (px_t, py_t - 5.0),
+                        (px_t + 5.0, py_t),
+                        (px_t, py_t + 5.0),
+                        (px_t - 5.0, py_t),
+                    ],
+                    outline=(255, 195, 255),
+                    fill=mag_col,
+                )
+                draw.line((px_t - 13, py_t, px_t + 13, py_t), fill=mag_col, width=1)
+                draw.line((px_t, py_t - 13, px_t, py_t + 13), fill=mag_col, width=1)
+                tag = f"TCP Z={wz_t * 1000.0:.0f}mm"
+                tb = draw.textbbox((0, 0), tag, font=self._font_small)
+                tw = tb[2] - tb[0]
+                th = tb[3] - tb[1]
+                lx = px_t + 12.0
+                if lx + tw + 8.0 > self.width - 6.0:
+                    lx = px_t - 12.0 - tw - 8.0
+                ly = py_t - th * 0.5 - 3.0
+                ly = max(30.0, min(self.height - 52.0, ly))
+                draw.rounded_rectangle(
+                    (lx, ly, lx + tw + 8.0, ly + th + 6.0),
+                    radius=4,
+                    fill=(42, 20, 48),
+                    outline=mag_col,
+                    width=1,
+                )
+                draw.text(
+                    (lx + 4.0 - tb[0], ly + 3.0 - tb[1]),
+                    tag,
+                    font=self._font_small,
+                    fill=(252, 224, 255),
+                )
+
         # Bottom legend
         legend = (
-            "五子棋模式: 单击格点填指令 | 双击格点立即吸子落盘 | 顶部取子器自动补子 | 灰×=死区"
+            "人机对弈: 单击空位直接落子 | 青环=玩家 橙环=AI 金线=五连胜 | 机械臂物理应子 | 灰×=死区"
             if is_gomoku
-            else "单击圆柱选颜色 | 单击格点/盒填指令 | 双击格点/盒立即抓取 | 灰×=臂展死区"
+            else "单击圆柱选颜色 | 单击格点/盒选目标 | 双击格点/盒立即抓放 | 灰×=臂展死区"
         )
         draw.text(
             (20, self.height - 28),
@@ -449,9 +536,19 @@ class InteractiveSortingApp:
         self._reachable_sorting = list_reachable_chessboard_coords(self._kin_gripper)
         self._reachable_gomoku = list_reachable_gomoku_coords(self._kin_magnet)
         self._selected_color: str = "red"
-        self._selected_stone_color: str = "black"
+        self._human_color: str = "black"
+        self._ai_difficulty: str = "hard"
         self._selected_target: str | None = "H8"
         self._instant_click_mode: bool = False
+        self._jog_preset: str = "normal"
+        self._selected_joint: int = 0
+        self._manual_cam_bgr: np.ndarray | None = None
+        self._jog_active: bool = False
+        self._in_jog_tick: bool = False
+        self._active_jog_key: str | None = None
+        self._active_jog_step_fn: Callable[[float], ManualJogResult] | None = None
+        self._jog_after_id: str | None = None
+        self._jog_tick_count: int = 0
         self._busy: bool = False
         self._closed: bool = False
         self._pump_counter: int = 0
@@ -463,6 +560,10 @@ class InteractiveSortingApp:
         self._root.configure(bg="#1c2028")
         self._root.resizable(False, False)
         self._root.protocol("WM_DELETE_WINDOW", self._on_close_request)
+        # Global release & window unmap safely stop continuous jog even when pointer drags off the button.
+        # Do NOT bind <FocusOut>, since X11 implicit pointer grab emits FocusOut on <ButtonPress-1>.
+        self._root.bind_all("<ButtonRelease-1>", self._on_any_button_release, add="+")
+        self._root.bind("<Unmap>", self._on_any_button_release, add="+")
 
         init_reach = (
             self._reachable_sorting if self._work_mode == "sorting" else self._reachable_gomoku
@@ -472,22 +573,20 @@ class InteractiveSortingApp:
             height=620,
             reachable_coords=init_reach,
         )
-        self._command_var = tk.StringVar(
-            value="red:H8" if self._work_mode == "sorting" else "H8"
-        )
         self._photos: dict[str, ImageTk.PhotoImage] = {}
         self._button_labels: dict[str, tk.Label] = {}
 
         self._build_layout()
 
         init_tool = "gripper" if self._work_mode == "sorting" else "electromagnet"
+        init_disp_color = "white" if self._human_color == "black" else "black"
         self._backend = MuJoCoArmBackend(
             xml_path=GOMOKU_SCENE_XML,
             enable_viewer=enable_3d_viewer,
             realtime_viewer=realtime_viewer,
             step_callback=self.pump_ui,
             initial_tool_mode=init_tool,
-            dispenser_color=self._selected_stone_color,
+            dispenser_color=init_disp_color,
         )
         self.sorting_session = InteractiveSortingSession(
             self._backend,
@@ -500,14 +599,52 @@ class InteractiveSortingApp:
             self._backend,
             kinematics=self._kin_magnet,
             on_status=self._on_gomoku_status,
+            difficulty=self._ai_difficulty,
+            human_color=self._human_color,
         )
+        self.manual_controller = ManualJogController(self._backend)
         self._apply_mode_ui()
+        self.refresh_views(self._status_message)
+
+    @property
+    def selected_joint(self) -> int:
+        return self._selected_joint
 
     def _make_img_button(
         self,
         parent: tk.Widget,
         key: str,
         command: Callable[[], None],
+        width: int,
+        height: int,
+        text: str,
+        bg_rgb: tuple[int, int, int],
+        fg_rgb: tuple[int, int, int] = (242, 246, 252),
+        border_rgb: tuple[int, int, int] | None = None,
+        font_size: int = 14,
+    ) -> tk.Label:
+        pil_img = _render_button_image(
+            text,
+            width,
+            height,
+            bg_rgb=bg_rgb,
+            fg_rgb=fg_rgb,
+            border_rgb=border_rgb,
+            font_size=font_size,
+        )
+        photo = ImageTk.PhotoImage(pil_img)
+        self._photos[f"btn_{key}"] = photo
+        lbl = tk.Label(parent, image=photo, bg="#1c2028", bd=0, cursor="hand2")
+        lbl.bind("<Button-1>", lambda _e: command())
+        self._button_labels[key] = lbl
+        return lbl
+
+    def _make_hold_img_button(
+        self,
+        parent: tk.Widget,
+        key: str,
+        on_press: Callable[[], None],
+        on_release: Callable[[], None],
         width: int,
         height: int,
         text: str,
@@ -521,7 +658,8 @@ class InteractiveSortingApp:
         photo = ImageTk.PhotoImage(pil_img)
         self._photos[f"btn_{key}"] = photo
         lbl = tk.Label(parent, image=photo, bg="#1c2028", bd=0, cursor="hand2")
-        lbl.bind("<Button-1>", lambda _e: command())
+        lbl.bind("<ButtonPress-1>", lambda _e: on_press())
+        lbl.bind("<ButtonRelease-1>", lambda _e: on_release())
         self._button_labels[key] = lbl
         return lbl
 
@@ -534,9 +672,18 @@ class InteractiveSortingApp:
         bg_rgb: tuple[int, int, int],
         fg_rgb: tuple[int, int, int] = (242, 246, 252),
         border_rgb: tuple[int, int, int] | None = None,
+        border_width: int = 2,
+        font_size: int = 14,
     ) -> None:
         pil_img = _render_button_image(
-            text, width, height, bg_rgb=bg_rgb, fg_rgb=fg_rgb, border_rgb=border_rgb
+            text,
+            width,
+            height,
+            bg_rgb=bg_rgb,
+            fg_rgb=fg_rgb,
+            border_rgb=border_rgb,
+            border_width=border_width,
+            font_size=font_size,
         )
         photo = ImageTk.PhotoImage(pil_img)
         self._photos[f"btn_{key}"] = photo
@@ -631,89 +778,64 @@ class InteractiveSortingApp:
             border_rgb=(84, 108, 148),
         ).pack(side=tk.LEFT)
 
-        # --- Gomoku mode controls ---
-        self._gomoku_controls_frame = tk.Frame(self._mode_controls_holder, bg="#1c2028")
-        stone_row = tk.Frame(self._gomoku_controls_frame, bg="#1c2028")
-        stone_row.pack(fill=tk.X, pady=(0, 5))
+        toggle_row = tk.Frame(self._sorting_controls_frame, bg="#1c2028")
+        toggle_row.pack(fill=tk.X, pady=(0, 5))
         self._make_img_button(
-            stone_row,
-            "stone_black",
-            lambda: self._on_set_dispenser_color("black"),
+            toggle_row,
+            "instant_toggle",
+            self._on_toggle_instant_click,
+            width=440,
+            height=28,
+            text="单击棋盘即执行: 关（双击立即执行）",
+            bg_rgb=(44, 50, 62),
+            border_rgb=(76, 86, 104),
+        ).pack(side=tk.LEFT)
+
+        # --- Gomoku mode controls (human-vs-AI only) ---
+        self._gomoku_controls_frame = tk.Frame(self._mode_controls_holder, bg="#1c2028")
+        side_row = tk.Frame(self._gomoku_controls_frame, bg="#1c2028")
+        side_row.pack(fill=tk.X, pady=(0, 5))
+        self._make_img_button(
+            side_row,
+            "human_black",
+            lambda: self._on_new_ai_game("black"),
             width=216,
-            height=34,
-            text="● 供给黑子 (Black)",
+            height=32,
+            text="● 玩家执黑先手",
             bg_rgb=(36, 40, 48),
             fg_rgb=(245, 248, 252),
             border_rgb=(255, 240, 120),
         ).pack(side=tk.LEFT, padx=(0, 8))
         self._make_img_button(
-            stone_row,
-            "stone_white",
-            lambda: self._on_set_dispenser_color("white"),
+            side_row,
+            "human_white",
+            lambda: self._on_new_ai_game("white"),
             width=216,
-            height=34,
-            text="供给白子 (White)",
+            height=32,
+            text="玩家执白 (AI先手)",
             bg_rgb=(218, 224, 232),
             fg_rgb=(28, 32, 38),
             border_rgb=(140, 150, 165),
         ).pack(side=tk.LEFT)
 
-        g_info_img = _render_button_image(
-            "电磁铁模式：点击棋盘或输入坐标如 H8,I9,G7（取子器自动补子）",
-            440,
-            28,
-            bg_rgb=(34, 52, 66),
-            fg_rgb=(176, 228, 244),
-            font_size=12,
-            bold=False,
-        )
-        self._photos["g_info"] = ImageTk.PhotoImage(g_info_img)
-        tk.Label(self._gomoku_controls_frame, image=self._photos["g_info"], bg="#1c2028", bd=0).pack(pady=(0, 5))
-
-        # Shared command entry row
-        cmd_hdr_img = _render_button_image(
-            "命令输入 (分拣: red:H8,blue:BOX | 五子棋: H8,H9,I8)",
-            440,
-            22,
-            bg_rgb=(28, 32, 40),
-            fg_rgb=(176, 188, 206),
-            font_size=12,
-            bold=False,
-        )
-        self._photos["cmd_hdr"] = ImageTk.PhotoImage(cmd_hdr_img)
-        tk.Label(right, image=self._photos["cmd_hdr"], bg="#1c2028", bd=0).pack(pady=(2, 2))
-
-        cmd_row = tk.Frame(right, bg="#1c2028")
-        cmd_row.pack(fill=tk.X, pady=(0, 5))
-        self._entry = tk.Entry(
-            cmd_row,
-            textvariable=self._command_var,
-            font=("Courier", 12),
-            bg="#141820",
-            fg="#f0f5fc",
-            insertbackground="#ffffff",
-            relief=tk.FLAT,
-            highlightthickness=1,
-            highlightbackground="#455064",
-            width=26,
-        )
-        self._entry.pack(side=tk.LEFT, ipady=6, padx=(0, 8), fill=tk.X, expand=True)
-        self._entry.bind("<Return>", lambda _e: self._on_run_command())
-
-        run_btn = self._make_img_button(
-            cmd_row,
-            "run",
-            self._on_run_command,
-            width=142,
-            height=34,
-            text="执行指令 (Run)",
-            bg_rgb=(36, 134, 82),
-            border_rgb=(80, 198, 132),
-        )
-        run_btn.pack(side=tk.LEFT)
+        diff_row = tk.Frame(self._gomoku_controls_frame, bg="#1c2028")
+        diff_row.pack(fill=tk.X, pady=(0, 5))
+        for idx, (lvl, label) in enumerate(
+            (("easy", "入门 (Easy)"), ("medium", "进阶 (Med)"), ("hard", "● 大师 (Hard)"))
+        ):
+            self._make_img_button(
+                diff_row,
+                f"diff_{lvl}",
+                lambda d=lvl: self._on_select_difficulty(d),
+                width=142,
+                height=30,
+                text=label,
+                bg_rgb=(42, 86, 118) if lvl == self._ai_difficulty else (48, 54, 66),
+                border_rgb=(255, 240, 120) if lvl == self._ai_difficulty else (86, 96, 114),
+            ).pack(side=tk.LEFT, padx=(0 if idx == 0 else 7, 0))
 
         act_row2 = tk.Frame(right, bg="#1c2028")
-        act_row2.pack(fill=tk.X, pady=(0, 5))
+        act_row2.pack(fill=tk.X, pady=(2, 6))
         self._make_img_button(
             act_row2,
             "scan",
@@ -735,22 +857,300 @@ class InteractiveSortingApp:
             border_rgb=(156, 104, 68),
         ).pack(side=tk.LEFT)
 
-        toggle_row = tk.Frame(right, bg="#1c2028")
-        toggle_row.pack(fill=tk.X, pady=(0, 6))
-        self._make_img_button(
-            toggle_row,
-            "instant_toggle",
-            self._on_toggle_instant_click,
-            width=440,
-            height=28,
-            text="单击棋盘即执行: 关（双击立即执行）",
-            bg_rgb=(44, 50, 62),
-            border_rgb=(76, 86, 104),
-        ).pack(side=tk.LEFT)
-
         # Pillow-rendered CJK status banner
         self._status_label = tk.Label(right, bg="#1c2028", bd=0)
         self._status_label.pack(fill=tk.X)
+
+        # Third column: Manual teach-pendant (joint selector + 2-button / Cartesian continuous hold-to-jog)
+        manual_col = tk.Frame(main_frame, bg="#1c2028", width=388)
+        manual_col.grid(row=0, column=2, padx=(12, 0), sticky="n")
+
+        man_hdr_img = _render_button_image(
+            "手动示教与抓放面板 (按住连动 · 松开即停)",
+            388,
+            26,
+            bg_rgb=(42, 52, 68),
+            fg_rgb=(235, 244, 255),
+            border_rgb=(88, 128, 172),
+            font_size=13,
+            bold=True,
+        )
+        self._photos["man_hdr"] = ImageTk.PhotoImage(man_hdr_img)
+        tk.Label(manual_col, image=self._photos["man_hdr"], bg="#1c2028", bd=0).pack(pady=(0, 5))
+
+        self._telemetry_label = tk.Label(manual_col, bg="#1c2028", bd=0)
+        self._telemetry_label.pack(fill=tk.X, pady=(0, 6))
+
+        # Speed preset row (3 x 125x28)
+        preset_row = tk.Frame(manual_col, bg="#1c2028")
+        preset_row.pack(fill=tk.X, pady=(0, 6))
+        for idx, (pkey, (_, _, plabel)) in enumerate(JOG_SPEED_PRESETS.items()):
+            pad_l = 0 if idx == 0 else (6 if idx == 1 else 7)
+            self._make_img_button(
+                preset_row,
+                f"preset_{pkey}",
+                lambda p=pkey: self._select_jog_preset(p),
+                width=125,
+                height=28,
+                text=f"● {plabel}" if pkey == self._jog_preset else plabel,
+                bg_rgb=(42, 86, 118) if pkey == self._jog_preset else (46, 52, 64),
+                border_rgb=(255, 240, 120) if pkey == self._jog_preset else (82, 92, 110),
+                font_size=12,
+            ).pack(side=tk.LEFT, padx=(pad_l, 0))
+
+        # Single-joint section: joint selector (2x3 pills) + 2 continuous hold buttons (- / +)
+        sj_hdr_img = _render_button_image(
+            "单关节控制 — 选择关节后按住正/反向连动",
+            388,
+            20,
+            bg_rgb=(28, 32, 40),
+            fg_rgb=(176, 198, 224),
+            font_size=12,
+            bold=False,
+        )
+        self._photos["sj_hdr"] = ImageTk.PhotoImage(sj_hdr_img)
+        tk.Label(manual_col, image=self._photos["sj_hdr"], bg="#1c2028", bd=0).pack(pady=(0, 4))
+
+        for row_idx in range(2):
+            sel_row = tk.Frame(manual_col, bg="#1c2028")
+            sel_row.pack(fill=tk.X, pady=(0, 4))
+            for col_idx in range(3):
+                j_idx = row_idx * 3 + col_idx
+                pad_l = 0 if col_idx == 0 else (6 if col_idx == 1 else 7)
+                init_txt = (
+                    f"● J{j_idx + 1} {JOINT_SHORT_NAMES_CN[j_idx]} --°"
+                    if j_idx == self._selected_joint
+                    else f"J{j_idx + 1} {JOINT_SHORT_NAMES_CN[j_idx]} --°"
+                )
+                self._make_img_button(
+                    sel_row,
+                    f"j_sel_{j_idx}",
+                    lambda i=j_idx: self._select_joint(i),
+                    width=125,
+                    height=28,
+                    text=init_txt,
+                    bg_rgb=(42, 86, 118) if j_idx == self._selected_joint else (36, 42, 52),
+                    border_rgb=(255, 240, 120) if j_idx == self._selected_joint else (72, 84, 104),
+                    font_size=12,
+                ).pack(side=tk.LEFT, padx=(pad_l, 0))
+
+        j_act_row = tk.Frame(manual_col, bg="#1c2028")
+        j_act_row.pack(fill=tk.X, pady=(2, 6))
+        self._make_hold_img_button(
+            j_act_row,
+            "j_neg",
+            lambda: self._start_joint_jog(-1.0),
+            self._stop_continuous_jog,
+            width=190,
+            height=32,
+            text=f"- 反向 (J{self._selected_joint + 1})",
+            bg_rgb=(54, 68, 92),
+            border_rgb=(98, 124, 162),
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        self._make_hold_img_button(
+            j_act_row,
+            "j_pos",
+            lambda: self._start_joint_jog(1.0),
+            self._stop_continuous_jog,
+            width=190,
+            height=32,
+            text=f"正向 + (J{self._selected_joint + 1})",
+            bg_rgb=(54, 68, 92),
+            border_rgb=(98, 124, 162),
+        ).pack(side=tk.LEFT)
+
+        # Cartesian section (press-and-hold continuous motion)
+        cart_hdr_img = _render_button_image(
+            "笛卡尔空间连动 — 世界坐标 XYZ（按住连动）",
+            388,
+            20,
+            bg_rgb=(28, 32, 40),
+            fg_rgb=(176, 224, 200),
+            font_size=12,
+            bold=False,
+        )
+        self._photos["cart_hdr"] = ImageTk.PhotoImage(cart_hdr_img)
+        tk.Label(manual_col, image=self._photos["cart_hdr"], bg="#1c2028", bd=0).pack(pady=(4, 3))
+
+        cart_x_row = tk.Frame(manual_col, bg="#1c2028")
+        cart_x_row.pack(fill=tk.X, pady=(0, 4))
+        self._make_hold_img_button(
+            cart_x_row,
+            "cart_xm",
+            lambda: self._start_cartesian_jog(-1.0, 0.0, 0.0),
+            self._stop_continuous_jog,
+            width=190,
+            height=30,
+            text="后缩 (-X)",
+            bg_rgb=(42, 74, 96),
+            border_rgb=(82, 138, 174),
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        self._make_hold_img_button(
+            cart_x_row,
+            "cart_xp",
+            lambda: self._start_cartesian_jog(1.0, 0.0, 0.0),
+            self._stop_continuous_jog,
+            width=190,
+            height=30,
+            text="前伸 (+X)",
+            bg_rgb=(42, 74, 96),
+            border_rgb=(82, 138, 174),
+        ).pack(side=tk.LEFT)
+
+        cart_y_row = tk.Frame(manual_col, bg="#1c2028")
+        cart_y_row.pack(fill=tk.X, pady=(0, 4))
+        self._make_hold_img_button(
+            cart_y_row,
+            "cart_yp",
+            lambda: self._start_cartesian_jog(0.0, 1.0, 0.0),
+            self._stop_continuous_jog,
+            width=190,
+            height=30,
+            text="左移 (+Y)",
+            bg_rgb=(42, 74, 96),
+            border_rgb=(82, 138, 174),
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        self._make_hold_img_button(
+            cart_y_row,
+            "cart_ym",
+            lambda: self._start_cartesian_jog(0.0, -1.0, 0.0),
+            self._stop_continuous_jog,
+            width=190,
+            height=30,
+            text="右移 (-Y)",
+            bg_rgb=(42, 74, 96),
+            border_rgb=(82, 138, 174),
+        ).pack(side=tk.LEFT)
+
+        cart_z_row = tk.Frame(manual_col, bg="#1c2028")
+        cart_z_row.pack(fill=tk.X, pady=(0, 6))
+        self._make_hold_img_button(
+            cart_z_row,
+            "cart_zm",
+            lambda: self._start_cartesian_jog(0.0, 0.0, -1.0),
+            self._stop_continuous_jog,
+            width=190,
+            height=30,
+            text="下降 (-Z)",
+            bg_rgb=(64, 62, 98),
+            border_rgb=(118, 112, 174),
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        self._make_hold_img_button(
+            cart_z_row,
+            "cart_zp",
+            lambda: self._start_cartesian_jog(0.0, 0.0, 1.0),
+            self._stop_continuous_jog,
+            width=190,
+            height=30,
+            text="上升 (+Z)",
+            bg_rgb=(64, 62, 98),
+            border_rgb=(118, 112, 174),
+        ).pack(side=tk.LEFT)
+
+        quick_row = tk.Frame(manual_col, bg="#1c2028")
+        quick_row.pack(fill=tk.X, pady=(0, 8))
+        self._make_img_button(
+            quick_row,
+            "move_above",
+            self._on_move_above_selected,
+            width=190,
+            height=30,
+            text="移至选中点上方",
+            bg_rgb=(82, 62, 98),
+            border_rgb=(148, 108, 176),
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        self._make_img_button(
+            quick_row,
+            "move_overview",
+            self._on_move_overview,
+            width=190,
+            height=30,
+            text="回俯拍位",
+            bg_rgb=(60, 68, 82),
+            border_rgb=(104, 116, 138),
+        ).pack(side=tk.LEFT)
+
+        # End-effector section (no fine ±4mm step buttons)
+        ee_hdr_img = _render_button_image(
+            "末端手动开合 / 吸放控制",
+            388,
+            20,
+            bg_rgb=(28, 32, 40),
+            fg_rgb=(242, 212, 152),
+            font_size=12,
+            bold=False,
+        )
+        self._photos["ee_hdr"] = ImageTk.PhotoImage(ee_hdr_img)
+        tk.Label(manual_col, image=self._photos["ee_hdr"], bg="#1c2028", bd=0).pack(pady=(2, 3))
+
+        ee_row1 = tk.Frame(manual_col, bg="#1c2028")
+        ee_row1.pack(fill=tk.X, pady=(0, 5))
+        self._make_img_button(
+            ee_row1,
+            "grip_open",
+            self._on_gripper_open_full,
+            width=125,
+            height=32,
+            text="夹爪全开 60mm",
+            bg_rgb=(36, 108, 84),
+            border_rgb=(78, 178, 142),
+        ).pack(side=tk.LEFT, padx=(0, 6))
+        self._make_img_button(
+            ee_row1,
+            "grip_box",
+            self._on_gripper_open_box,
+            width=125,
+            height=32,
+            text="半开取盒 46mm",
+            bg_rgb=(42, 92, 112),
+            border_rgb=(84, 154, 182),
+        ).pack(side=tk.LEFT, padx=(0, 7))
+        self._make_img_button(
+            ee_row1,
+            "grip_close",
+            self._on_gripper_close_grasp,
+            width=125,
+            height=32,
+            text="夹爪闭合抓取",
+            bg_rgb=(156, 86, 42),
+            border_rgb=(224, 142, 82),
+        ).pack(side=tk.LEFT)
+
+        ee_row2 = tk.Frame(manual_col, bg="#1c2028")
+        ee_row2.pack(fill=tk.X, pady=(0, 8))
+        self._make_img_button(
+            ee_row2,
+            "mag_on",
+            lambda: self._on_magnet_command(True),
+            width=190,
+            height=30,
+            text="电磁吸合",
+            bg_rgb=(42, 46, 54),
+            border_rgb=(74, 82, 94),
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        self._make_img_button(
+            ee_row2,
+            "mag_off",
+            lambda: self._on_magnet_command(False),
+            width=190,
+            height=30,
+            text="电磁释放",
+            bg_rgb=(42, 46, 54),
+            border_rgb=(74, 82, 94),
+        ).pack(side=tk.LEFT)
+
+        hint_img = _render_button_image(
+            "抓放提示: 积木降至 Z≈22mm 闭合夹爪 | 棋子降至 Z≈9mm 电磁吸合",
+            388,
+            36,
+            bg_rgb=(24, 28, 36),
+            fg_rgb=(162, 178, 198),
+            border_rgb=(54, 62, 78),
+            font_size=11,
+            bold=False,
+        )
+        self._photos["man_hint"] = ImageTk.PhotoImage(hint_img)
+        tk.Label(manual_col, image=self._photos["man_hint"], bg="#1c2028", bd=0).pack(fill=tk.X)
 
         self._refresh_color_buttons()
         self._apply_mode_ui()
@@ -773,12 +1173,13 @@ class InteractiveSortingApp:
             )
             self._update_button_visual(
                 "reset",
-                "清空棋盘重置 (Reset)",
+                "新开对局 (New Game)",
                 216,
                 32,
                 bg_rgb=(112, 74, 48),
                 border_rgb=(156, 104, 68),
             )
+            self._refresh_ai_buttons()
         else:
             self._sorting_controls_frame.pack(fill=tk.X)
             self._board_renderer.reachable_coords = set(self._reachable_sorting)
@@ -798,29 +1199,42 @@ class InteractiveSortingApp:
                 bg_rgb=(112, 74, 48),
                 border_rgb=(156, 104, 68),
             )
-        self._refresh_stone_buttons()
 
-    def _refresh_stone_buttons(self) -> None:
-        b_active = self._selected_stone_color == "black"
+    def _refresh_ai_buttons(self) -> None:
+        hb = self._human_color == "black"
         self._update_button_visual(
-            "stone_black",
-            "● 供给黑子 (Black)" if b_active else "供给黑子 (Black)",
+            "human_black",
+            "● 玩家执黑先手" if hb else "玩家执黑先手",
             216,
-            34,
+            32,
             bg_rgb=(36, 40, 48),
             fg_rgb=(245, 248, 252),
-            border_rgb=(255, 240, 120) if b_active else (90, 98, 112),
+            border_rgb=(255, 240, 120) if hb else (90, 98, 112),
         )
-        w_active = self._selected_stone_color == "white"
+        hw = self._human_color == "white"
         self._update_button_visual(
-            "stone_white",
-            "● 供给白子 (White)" if w_active else "供给白子 (White)",
+            "human_white",
+            "● 玩家执白 (AI先手)" if hw else "玩家执白 (AI先手)",
             216,
-            34,
+            32,
             bg_rgb=(218, 224, 232),
             fg_rgb=(28, 32, 38),
-            border_rgb=(255, 240, 120) if w_active else (140, 150, 165),
+            border_rgb=(255, 240, 120) if hw else (140, 150, 165),
         )
+        for lvl, base_lbl in (
+            ("easy", "入门 (Easy)"),
+            ("medium", "进阶 (Med)"),
+            ("hard", "大师 (Hard)"),
+        ):
+            active = lvl == self._ai_difficulty
+            self._update_button_visual(
+                f"diff_{lvl}",
+                f"● {base_lbl}" if active else base_lbl,
+                142,
+                30,
+                bg_rgb=(42, 86, 118) if active else (48, 54, 66),
+                border_rgb=(255, 240, 120) if active else (86, 96, 114),
+            )
 
     def _refresh_color_buttons(self) -> None:
         for color, text in (
@@ -840,13 +1254,206 @@ class InteractiveSortingApp:
                 border_rgb=(255, 242, 120) if is_active else _COLOR_DARK_RGB[color],
             )
 
+    def _render_telemetry_banner(self, tel: ManualTelemetry | None) -> Image.Image:
+        width, height = 388, 58
+        img = Image.new("RGB", (width, height), (20, 24, 32))
+        draw = ImageDraw.Draw(img)
+        draw.rounded_rectangle(
+            (1, 1, width - 2, height - 2),
+            radius=6,
+            fill=(20, 24, 32),
+            outline=(60, 74, 96),
+            width=1,
+        )
+        font_main = load_cjk_font(12, bold=True)
+        font_sub = load_cjk_font(11, bold=False)
+        if tel is None:
+            draw.text((10, 18), "正在初始化手动示教状态...", font=font_main, fill=(168, 182, 204))
+            return img
+
+        p_mm = tel.tcp_pos * 1000.0
+        tilt_str = "垂直向下" if tel.tilt_from_vertical_deg <= 2.5 else f"倾角 {tel.tilt_from_vertical_deg:.1f}°"
+        line1 = f"TCP: X={p_mm[0]:.1f}  Y={p_mm[1]:.1f}  Z={p_mm[2]:.1f} mm  |  {tilt_str}"
+        draw.text((10, 8), line1, font=font_main, fill=(238, 202, 255))
+
+        if tel.tool_mode == "gripper":
+            line2 = f"当前工具: 平行夹爪 | 开度: {tel.gripper_opening_m * 1000.0:.1f} mm (0~60mm)"
+            col2 = (146, 232, 182)
+        else:
+            if tel.has_stone:
+                mag_txt = "通电 · 已吸附棋子"
+                col2 = (110, 245, 168)
+            elif tel.electromagnet_on:
+                mag_txt = "通电待吸"
+                col2 = (255, 224, 112)
+            else:
+                mag_txt = "断电释放"
+                col2 = (166, 214, 240)
+            line2 = f"当前工具: 电磁铁 | 状态: {mag_txt}"
+        draw.text((10, 32), line2, font=font_sub, fill=col2)
+        return img
+
+    def _refresh_manual_panel_visuals(self, tel: ManualTelemetry | None = None) -> None:
+        if "j_sel_0" not in self._button_labels:
+            return
+        if tel is None and hasattr(self, "manual_controller"):
+            tel = self.manual_controller.get_telemetry()
+
+        # Telemetry header card
+        tel_img = self._render_telemetry_banner(tel)
+        tel_photo = ImageTk.PhotoImage(tel_img)
+        self._photos["telemetry"] = tel_photo
+        self._telemetry_label.configure(image=tel_photo)
+
+        # Joint selector pills (2x3)
+        for j_idx in range(6):
+            selected = j_idx == self._selected_joint
+            short = JOINT_SHORT_NAMES_CN[j_idx]
+            prefix = "● " if selected else ""
+            if tel is None:
+                txt = f"{prefix}J{j_idx + 1} {short} --°"
+                bg = (42, 86, 118) if selected else (36, 42, 52)
+                bd = (255, 240, 120) if selected else (72, 84, 104)
+                fg = (242, 246, 252)
+            else:
+                near = tel.joint_near_limit[j_idx]
+                txt = f"{prefix}J{j_idx + 1} {short} {tel.q_deg[j_idx]:+.0f}°"
+                if near:
+                    bg = (88, 50, 34) if selected else (74, 44, 34)
+                    bd = (255, 240, 120) if selected else (240, 148, 72)
+                    fg = (255, 214, 164)
+                else:
+                    bg = (42, 86, 118) if selected else (34, 40, 50)
+                    bd = (255, 240, 120) if selected else (68, 80, 100)
+                    fg = (242, 246, 252) if selected else (210, 222, 238)
+            self._update_button_visual(
+                f"j_sel_{j_idx}",
+                txt,
+                125,
+                28,
+                bg_rgb=bg,
+                fg_rgb=fg,
+                border_rgb=bd,
+                border_width=2 if selected else 1,
+                font_size=12,
+            )
+
+        # 2 joint hold buttons reflecting active selected joint and hold highlight
+        j_num = self._selected_joint + 1
+        j_neg_active = self._jog_active and self._active_jog_key == "j_neg"
+        j_pos_active = self._jog_active and self._active_jog_key == "j_pos"
+        self._update_button_visual(
+            "j_neg",
+            f"● - 反向 (J{j_num})" if j_neg_active else f"- 反向 (J{j_num})",
+            190,
+            32,
+            bg_rgb=(66, 124, 168) if j_neg_active else (54, 68, 92),
+            border_rgb=(255, 240, 120) if j_neg_active else (98, 124, 162),
+        )
+        self._update_button_visual(
+            "j_pos",
+            f"● 正向 + (J{j_num})" if j_pos_active else f"正向 + (J{j_num})",
+            190,
+            32,
+            bg_rgb=(66, 124, 168) if j_pos_active else (54, 68, 92),
+            border_rgb=(255, 240, 120) if j_pos_active else (98, 124, 162),
+        )
+
+        # Active highlight on Cartesian hold buttons
+        for ckey, clabel, base_bg, base_bd in (
+            ("cart_xm", "后缩 (-X)", (42, 74, 96), (82, 138, 174)),
+            ("cart_xp", "前伸 (+X)", (42, 74, 96), (82, 138, 174)),
+            ("cart_yp", "左移 (+Y)", (42, 74, 96), (82, 138, 174)),
+            ("cart_ym", "右移 (-Y)", (42, 74, 96), (82, 138, 174)),
+            ("cart_zm", "下降 (-Z)", (64, 62, 98), (118, 112, 174)),
+            ("cart_zp", "上升 (+Z)", (64, 62, 98), (118, 112, 174)),
+        ):
+            c_active = self._jog_active and self._active_jog_key == ckey
+            self._update_button_visual(
+                ckey,
+                f"● {clabel}" if c_active else clabel,
+                190,
+                30,
+                bg_rgb=(68, 128, 152) if c_active else base_bg,
+                border_rgb=(255, 240, 120) if c_active else base_bd,
+            )
+
+        # Speed preset pills
+        for pkey, (_, _, plabel) in JOG_SPEED_PRESETS.items():
+            active = pkey == self._jog_preset
+            self._update_button_visual(
+                f"preset_{pkey}",
+                f"● {plabel}" if active else plabel,
+                125,
+                28,
+                bg_rgb=(42, 86, 118) if active else (46, 52, 64),
+                border_rgb=(255, 240, 120) if active else (82, 92, 110),
+                font_size=12,
+            )
+
+        # Tool-aware end-effector button highlights
+        is_grip = (tel.tool_mode if tel is not None else ("gripper" if self._work_mode == "sorting" else "electromagnet")) == "gripper"
+        muted_bg = (42, 46, 54)
+        muted_fg = (128, 136, 150)
+        muted_bd = (64, 70, 82)
+
+        self._update_button_visual(
+            "grip_open",
+            "夹爪全开 60mm",
+            125,
+            32,
+            bg_rgb=(36, 108, 84) if is_grip else muted_bg,
+            fg_rgb=(242, 248, 244) if is_grip else muted_fg,
+            border_rgb=(78, 178, 142) if is_grip else muted_bd,
+        )
+        self._update_button_visual(
+            "grip_box",
+            "半开取盒 46mm",
+            125,
+            32,
+            bg_rgb=(42, 92, 112) if is_grip else muted_bg,
+            fg_rgb=(242, 248, 252) if is_grip else muted_fg,
+            border_rgb=(84, 154, 182) if is_grip else muted_bd,
+        )
+        self._update_button_visual(
+            "grip_close",
+            "夹爪闭合抓取",
+            125,
+            32,
+            bg_rgb=(156, 86, 42) if is_grip else muted_bg,
+            fg_rgb=(255, 248, 240) if is_grip else muted_fg,
+            border_rgb=(224, 142, 82) if is_grip else muted_bd,
+        )
+
+        mag_on = bool(tel.electromagnet_on) if tel is not None else False
+        self._update_button_visual(
+            "mag_on",
+            "● 电磁吸合" if (not is_grip and mag_on) else "电磁吸合",
+            190,
+            30,
+            bg_rgb=((36, 134, 88) if mag_on else (34, 98, 118)) if not is_grip else muted_bg,
+            fg_rgb=(242, 252, 246) if not is_grip else muted_fg,
+            border_rgb=((255, 240, 120) if mag_on else (82, 186, 212)) if not is_grip else muted_bd,
+        )
+        self._update_button_visual(
+            "mag_off",
+            "● 电磁释放" if (not is_grip and not mag_on) else "电磁释放",
+            190,
+            30,
+            bg_rgb=(78, 86, 108) if not is_grip else muted_bg,
+            fg_rgb=(242, 246, 252) if not is_grip else muted_fg,
+            border_rgb=((152, 174, 210) if not mag_on else (106, 118, 142)) if not is_grip else muted_bd,
+        )
+
     def _on_session_status(self, message: str, scan: WorkspaceDetectionResult | None) -> None:
         self._status_message = message
+        self._manual_cam_bgr = None
         if not self._closed:
             self.refresh_views(message, scan=scan)
 
     def _on_gomoku_status(self, message: str, scan: GomokuWorkspaceDetectionResult | None) -> None:
         self._status_message = message
+        self._manual_cam_bgr = None
         if not self._closed:
             self.refresh_views(message, scan=scan)
 
@@ -876,7 +1483,15 @@ class InteractiveSortingApp:
                 if scan.dispenser_stone is not None
                 else "空"
             )
-            coords_line = f"五子棋视觉: 取子器={disp_txt} | 盘面已落子={len(scan.board_stones)} 颗"
+            if hasattr(self, "gomoku_session"):
+                dec = self.gomoku_session.last_ai_decision
+                wp_txt = f"{dec.win_prob * 100:.1f}%" if dec is not None else "--"
+                coords_line = (
+                    f"手数:{self.gomoku_session.move_count} | 取子器:{disp_txt} | "
+                    f"AI({DIFFICULTY_CN[self._ai_difficulty]})胜率:{wp_txt}"
+                )
+            else:
+                coords_line = f"人机对弈: 取子器={disp_txt} | 盘面已落子={len(scan.board_stones)} 颗"
         else:
             coords_parts: list[str] = []
             if isinstance(scan, WorkspaceDetectionResult) and scan.ok:
@@ -911,20 +1526,43 @@ class InteractiveSortingApp:
         else:
             cur_scan = None
 
+        tel: ManualTelemetry | None = (
+            self.manual_controller.get_telemetry() if hasattr(self, "manual_controller") else None
+        )
+        tcp_xyz = (
+            (float(tel.tcp_pos[0]), float(tel.tcp_pos[1]), float(tel.tcp_pos[2]))
+            if tel is not None
+            else None
+        )
+
         # 1. Board map
+        last_hm = self.gomoku_session.last_human_move if (self._work_mode == "gomoku" and hasattr(self, "gomoku_session")) else None
+        last_ai = (
+            self.gomoku_session.last_ai_decision.coord
+            if (self._work_mode == "gomoku" and hasattr(self, "gomoku_session") and self.gomoku_session.last_ai_decision is not None)
+            else None
+        )
+        win_line = self.gomoku_session.winning_line if (self._work_mode == "gomoku" and hasattr(self, "gomoku_session")) else None
         board_img = self._board_renderer.render(
             cur_scan,
             selected_color=self._selected_color,
             selected_target=self._selected_target,
             work_mode=self._work_mode,
+            last_human_move=last_hm,
+            last_ai_move=last_ai,
+            winning_line=win_line,
+            tcp_xyz=tcp_xyz,
         )
         board_photo = ImageTk.PhotoImage(board_img)
         self._photos["board"] = board_photo
         self._board_canvas.delete("all")
         self._board_canvas.create_image(0, 0, anchor=tk.NW, image=board_photo)
 
-        # 2. Wrist camera preview
-        if cur_scan is not None and cur_scan.annotated_bgr is not None:
+        # 2. Wrist camera preview (prefer live manual overlay right after manual actions)
+        if self._manual_cam_bgr is not None:
+            rgb = cv2.cvtColor(self._manual_cam_bgr, cv2.COLOR_BGR2RGB)
+            cam_img = Image.fromarray(rgb).resize((440, 300), Image.Resampling.BILINEAR)
+        elif cur_scan is not None and cur_scan.annotated_bgr is not None:
             rgb = cv2.cvtColor(cur_scan.annotated_bgr, cv2.COLOR_BGR2RGB)
             cam_img = Image.fromarray(rgb).resize((440, 300), Image.Resampling.BILINEAR)
         else:
@@ -935,11 +1573,12 @@ class InteractiveSortingApp:
         self._photos["cam"] = cam_photo
         self._cam_label.configure(image=cam_photo)
 
-        # 3. Status banner
+        # 3. Status banner & manual panel telemetry
         status_img = self._render_status_banner(self._status_message, cur_scan)
         status_photo = ImageTk.PhotoImage(status_img)
         self._photos["status"] = status_photo
         self._status_label.configure(image=status_photo)
+        self._refresh_manual_panel_visuals(tel)
 
     def pump_ui(self) -> None:
         """Called inside MuJoCo stepping loop on the main thread to keep Tkinter responsive."""
@@ -968,6 +1607,8 @@ class InteractiveSortingApp:
                 self.refresh_views(self._status_message)
 
     def switch_mode(self, target_mode: str | None = None) -> None:
+        if self._jog_active:
+            self._finalize_continuous_jog()
         new_mode = (
             ("gomoku" if self._work_mode == "sorting" else "sorting")
             if target_mode is None
@@ -978,37 +1619,48 @@ class InteractiveSortingApp:
         if new_mode == self._work_mode:
             return
         new_tool = "gripper" if new_mode == "sorting" else "electromagnet"
+        self._manual_cam_bgr = None
+        if hasattr(self, "manual_controller"):
+            self.manual_controller.invalidate_orientation_lock()
         self._status_message = f"正在退回安全换刀位并手动换装为{'平行夹爪' if new_tool == 'gripper' else '电磁铁'}..."
         self.refresh_views(self._status_message)
         self._backend.switch_tool(new_tool, park_first=True)
         self._work_mode = new_mode
         if new_mode == "gomoku":
-            self._command_var.set("H8")
-            self._backend.set_dispenser_color(self._selected_stone_color, refresh_now=True)
             self._apply_mode_ui()
-            self.gomoku_session.scan_workspace()
+            self.gomoku_session.start_new_game(
+                human_color=self._human_color, difficulty=self._ai_difficulty
+            )
         else:
-            self._command_var.set(f"{self._selected_color}:{self._selected_target or 'H8'}")
             self._apply_mode_ui()
             self.sorting_session.scan_workspace()
 
     def _on_switch_tool_clicked(self) -> None:
         self._run_guarded(lambda: self.switch_mode())
 
-    def _on_set_dispenser_color(self, color: str) -> None:
+    def _on_new_ai_game(self, human_color: str) -> None:
         if self._busy or self._closed or self._work_mode != "gomoku":
             return
-        self._selected_stone_color = color
-        self._refresh_stone_buttons()
-        self._run_guarded(lambda: self.gomoku_session.set_dispenser_color(color))
+        self._human_color = human_color
+        self._refresh_ai_buttons()
+        self._run_guarded(
+            lambda: self.gomoku_session.start_new_game(
+                human_color=human_color, difficulty=self._ai_difficulty
+            )
+        )
+
+    def _on_select_difficulty(self, difficulty: str) -> None:
+        if self._busy or self._closed or self._work_mode != "gomoku":
+            return
+        self._ai_difficulty = difficulty
+        self._refresh_ai_buttons()
+        self.gomoku_session.set_difficulty(difficulty)
 
     def _select_color(self, color: str) -> None:
         if self._busy or self._closed or self._work_mode != "sorting":
             return
         self._selected_color = color
         self._refresh_color_buttons()
-        tgt = self._selected_target or "H8"
-        self._command_var.set(f"{color}:{tgt}")
         self.refresh_views(f"已选中 {_COLOR_CN[color]}色 ({color})")
 
     def _on_board_click(self, event: tk.Event) -> None:
@@ -1019,9 +1671,8 @@ class InteractiveSortingApp:
             return
         kind, val = hit
         if kind == "dispenser":
-            if self._work_mode == "gomoku":
-                nxt = "white" if self._selected_stone_color == "black" else "black"
-                self._on_set_dispenser_color(nxt)
+            self._selected_target = "DISPENSER"
+            self.refresh_views("已选中顶部取子器位置（可点“移至选中点上方”）")
             return
         if kind == "cylinder":
             self._select_color(val)
@@ -1033,19 +1684,15 @@ class InteractiveSortingApp:
             if kind != "board":
                 return
             self._selected_target = val
-            self._command_var.set(val)
-            if self._instant_click_mode:
-                self._run_guarded(lambda: self.gomoku_session.execute_moves(val))
-            else:
-                self.refresh_views(f"已选落子格点 {val}（双击或点击执行指令）")
+            # Option B: human stone spawns directly, arm scans via vision & replies physically!
+            self._run_guarded(lambda: self.gomoku_session.play_human_stone_and_ai_reply(val))
         else:
             self._selected_target = val
             spec = f"{self._selected_color}:{val}"
-            self._command_var.set(spec)
             if self._instant_click_mode:
                 self._run_guarded(lambda: self.sorting_session.execute_spec(spec))
             else:
-                self.refresh_views(f"已选目标 {spec}（双击或点击执行指令）")
+                self.refresh_views(f"已选目标 {spec}（双击格点/盒立即抓放，或右侧移至选中点上方）")
 
     def _on_board_double_click(self, event: tk.Event) -> None:
         if self._busy or self._closed:
@@ -1063,49 +1710,230 @@ class InteractiveSortingApp:
             self.refresh_views(f"格点 {val} 超出垂直抓取臂展，请选择高亮可达格点")
             return
         if self._work_mode == "gomoku":
-            if kind != "board":
-                return
-            self._selected_target = val
-            self._command_var.set(val)
-            self._run_guarded(lambda: self.gomoku_session.execute_moves(val))
-        else:
-            self._selected_target = val
-            spec = f"{self._selected_color}:{val}"
-            self._command_var.set(spec)
-            self._run_guarded(lambda: self.sorting_session.execute_spec(spec))
-
-    def _on_run_command(self) -> None:
-        spec = self._command_var.get().strip()
-        if self._work_mode == "gomoku":
-            self._run_guarded(lambda: self.gomoku_session.execute_moves(spec))
-        else:
-            self._run_guarded(lambda: self.sorting_session.execute_spec(spec))
+            return
+        self._selected_target = val
+        spec = f"{self._selected_color}:{val}"
+        self._run_guarded(lambda: self.sorting_session.execute_spec(spec))
 
     def _on_selected_to_box(self) -> None:
         if self._work_mode != "sorting":
             return
+        self._manual_cam_bgr = None
+        if hasattr(self, "manual_controller"):
+            self.manual_controller.invalidate_orientation_lock()
         spec = f"{self._selected_color}:BOX"
-        self._command_var.set(spec)
         self._run_guarded(lambda: self.sorting_session.execute_spec(spec))
 
     def _on_all_to_box(self) -> None:
         if self._work_mode != "sorting":
             return
+        self._manual_cam_bgr = None
+        if hasattr(self, "manual_controller"):
+            self.manual_controller.invalidate_orientation_lock()
         self._run_guarded(lambda: self.sorting_session.return_all_to_boxes())
 
     def _on_rescan(self) -> None:
+        self._manual_cam_bgr = None
+        if hasattr(self, "manual_controller"):
+            self.manual_controller.invalidate_orientation_lock()
         if self._work_mode == "gomoku":
             self._run_guarded(lambda: self.gomoku_session.scan_workspace())
         else:
             self._run_guarded(lambda: self.sorting_session.scan_workspace())
 
     def _on_reset_workspace(self) -> None:
+        self._manual_cam_bgr = None
+        if hasattr(self, "manual_controller"):
+            self.manual_controller.invalidate_orientation_lock()
         if self._work_mode == "gomoku":
             self._run_guarded(
-                lambda: self.gomoku_session.reset_board(dispenser_color=self._selected_stone_color)
+                lambda: self.gomoku_session.start_new_game(
+                    human_color=self._human_color, difficulty=self._ai_difficulty
+                )
             )
         else:
             self._run_guarded(lambda: self.sorting_session.reset_random_boxes())
+
+    def _select_jog_preset(self, preset_key: str) -> None:
+        if self._closed or preset_key not in JOG_SPEED_PRESETS:
+            return
+        self._jog_preset = preset_key
+        label = JOG_SPEED_PRESETS[preset_key][2]
+        self.refresh_views(f"已切换连续运动速度档位: {label}")
+
+    def _select_joint(self, joint_index: int) -> None:
+        if self._closed or self._busy or not (0 <= joint_index < 6):
+            return
+        self._selected_joint = joint_index
+        self.refresh_views(f"已选择关节: {JOINT_LABELS_CN[joint_index]}")
+
+    def _start_joint_jog(self, sign: float) -> None:
+        j_idx = self._selected_joint
+        key = "j_pos" if float(sign) >= 0.0 else "j_neg"
+        preset = self._jog_preset
+        self._start_continuous_jog(
+            key,
+            lambda dt_sec: self.manual_controller.step_joint_continuous(
+                j_idx, sign, preset=preset, dt_sec=dt_sec
+            ),
+        )
+
+    def _start_cartesian_jog(self, sx: float, sy: float, sz: float) -> None:
+        if sx < 0:
+            key = "cart_xm"
+        elif sx > 0:
+            key = "cart_xp"
+        elif sy > 0:
+            key = "cart_yp"
+        elif sy < 0:
+            key = "cart_ym"
+        elif sz < 0:
+            key = "cart_zm"
+        else:
+            key = "cart_zp"
+        preset = self._jog_preset
+        self._start_continuous_jog(
+            key,
+            lambda dt_sec: self.manual_controller.step_cartesian_continuous(
+                sx, sy, sz, preset=preset, dt_sec=dt_sec
+            ),
+        )
+
+    def _start_continuous_jog(
+        self,
+        key: str,
+        step_fn: Callable[[float], ManualJogResult],
+    ) -> None:
+        if self._busy or self._closed:
+            return
+        self._jog_active = True
+        self._busy = True
+        self._active_jog_key = key
+        self._active_jog_step_fn = step_fn
+        self._jog_tick_count = 0
+        self._refresh_manual_panel_visuals()
+        self._jog_after_id = self._root.after(1, self._continuous_jog_tick)
+
+    def _continuous_jog_tick(self) -> None:
+        self._jog_after_id = None
+        if not self._jog_active or self._closed or self._active_jog_step_fn is None:
+            self._finalize_continuous_jog()
+            return
+        self._in_jog_tick = True
+        stop_msg: str | None = None
+        should_stop = False
+        try:
+            res = self._active_jog_step_fn(0.04)
+            self._jog_tick_count += 1
+            self._status_message = res.message
+            if not res.ok:
+                should_stop = True
+                stop_msg = res.message
+            elif not self._jog_active or self._closed:
+                should_stop = True
+            elif self._jog_tick_count % 2 == 0:
+                self._manual_cam_bgr = self.manual_controller.capture_annotated_wrist_bgr()
+                self.refresh_views(self._status_message)
+        except Exception as exc:
+            should_stop = True
+            stop_msg = f"连续运动异常: {exc}"
+        finally:
+            self._in_jog_tick = False
+
+        if should_stop or not self._jog_active or self._closed:
+            self._finalize_continuous_jog(stop_msg)
+            return
+        self._jog_after_id = self._root.after(1, self._continuous_jog_tick)
+
+    def _on_any_button_release(self, _event: tk.Event | None = None) -> None:
+        self._stop_continuous_jog()
+
+    def _stop_continuous_jog(self) -> None:
+        if not self._jog_active and self._jog_after_id is None:
+            return
+        self._jog_active = False
+        if self._jog_after_id is not None:
+            try:
+                self._root.after_cancel(self._jog_after_id)
+            except tk.TclError:
+                pass
+            self._jog_after_id = None
+        if not self._in_jog_tick:
+            self._finalize_continuous_jog()
+
+    def _finalize_continuous_jog(self, final_msg: str | None = None) -> None:
+        if self._jog_after_id is not None:
+            try:
+                self._root.after_cancel(self._jog_after_id)
+            except tk.TclError:
+                pass
+            self._jog_after_id = None
+        self._jog_active = False
+        self._active_jog_key = None
+        self._active_jog_step_fn = None
+        stop_msg = final_msg
+        if not self._closed and hasattr(self, "manual_controller"):
+            try:
+                stop_res = self.manual_controller.stop_continuous_jog()
+                if stop_msg is None:
+                    stop_msg = stop_res.message
+                self._manual_cam_bgr = self.manual_controller.capture_annotated_wrist_bgr()
+            except Exception as exc:
+                if stop_msg is None:
+                    stop_msg = f"停止异常: {exc}"
+        if stop_msg is not None:
+            self._status_message = stop_msg
+        self._busy = False
+        if not self._closed:
+            self.refresh_views(self._status_message)
+
+    def _exec_manual_action(self, action_fn: Callable[[], ManualJogResult]) -> None:
+        def _run() -> None:
+            res = action_fn()
+            self._manual_cam_bgr = self.manual_controller.capture_annotated_wrist_bgr()
+            self._status_message = res.message
+
+        self._run_guarded(_run)
+
+    def _on_move_overview(self) -> None:
+        self._exec_manual_action(lambda: self.manual_controller.move_to_overview())
+
+    def _resolve_selected_target_xy(self) -> tuple[tuple[float, float], str] | None:
+        tgt = (self._selected_target or "").strip().upper()
+        if not tgt:
+            return None
+        if tgt == "DISPENSER":
+            return DISPENSER_CENTER_XY, "取子器"
+        if tgt in ("B0", "B1", "B2"):
+            b_idx = int(tgt[1])
+            return SUPPLY_BOX_CENTERS_XY[b_idx], tgt
+        if len(tgt) >= 2 and tgt[0] in _VALID_COLS and tgt[1:].isdigit():
+            row_n = int(tgt[1:])
+            if 1 <= row_n <= 15:
+                return chessboard_coord_to_world_xy(tgt), tgt
+        return None
+
+    def _on_move_above_selected(self) -> None:
+        resolved = self._resolve_selected_target_xy()
+        if resolved is None:
+            self.refresh_views("请先在左侧棋盘或放置盒上单击一个目标位置")
+            return
+        xy, label = resolved
+        self._exec_manual_action(
+            lambda: self.manual_controller.move_above_xy(xy, hover_z=0.080, label=label)
+        )
+
+    def _on_gripper_open_full(self) -> None:
+        self._exec_manual_action(lambda: self.manual_controller.open_gripper_full())
+
+    def _on_gripper_open_box(self) -> None:
+        self._exec_manual_action(lambda: self.manual_controller.open_gripper_box())
+
+    def _on_gripper_close_grasp(self) -> None:
+        self._exec_manual_action(lambda: self.manual_controller.close_gripper_grasp())
+
+    def _on_magnet_command(self, energized: bool) -> None:
+        self._exec_manual_action(lambda: self.manual_controller.command_electromagnet(energized))
 
     def _on_toggle_instant_click(self) -> None:
         if self._busy or self._closed:
@@ -1122,12 +1950,15 @@ class InteractiveSortingApp:
         self.refresh_views(label)
 
     def _on_close_request(self) -> None:
+        self._stop_continuous_jog()
         self._closed = True
 
     def run_forever(self) -> None:
         if self._work_mode == "gomoku":
             self._run_guarded(
-                lambda: self.gomoku_session.reset_board(dispenser_color=self._selected_stone_color)
+                lambda: self.gomoku_session.start_new_game(
+                    human_color=self._human_color, difficulty=self._ai_difficulty
+                )
             )
         else:
             self._run_guarded(lambda: self.sorting_session.reset_random_boxes())
@@ -1144,12 +1975,20 @@ class InteractiveSortingApp:
                 except tk.TclError:
                     self._closed = True
                     break
-                time.sleep(0.02)
+                if not self._jog_active:
+                    time.sleep(0.02)
         finally:
             self.close()
 
     def close(self) -> None:
         self._closed = True
+        self._jog_active = False
+        if self._jog_after_id is not None:
+            try:
+                self._root.after_cancel(self._jog_after_id)
+            except tk.TclError:
+                pass
+            self._jog_after_id = None
         try:
             self._backend.close()
         except Exception:

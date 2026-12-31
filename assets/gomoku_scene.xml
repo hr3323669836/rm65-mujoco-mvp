@@ -27,6 +27,9 @@
 
     <geom name="table_top" type="box" pos="0.30 0.00 -0.025" size="0.45 0.42 0.025" rgba="0.32 0.34 0.37 1" friction="0.9 0.01 0.001"/>
 
+    <!-- Invisible off-table static shelf keeping up to 120 parked Gomoku stones at rest -->
+    <geom name="stone_park_shelf" type="box" pos="-3.35 -2.38 0.000" size="1.55 0.25 0.005" rgba="0.2 0.2 0.2 0" contype="1" conaffinity="1"/>
+
     <geom name="workmat" type="box" pos="0.29 0.05 0.0005" size="0.161 0.161 0.0005"
           material="workmat_mat" friction="1.0 0.02 0.002"/>
 
@@ -98,118 +101,358 @@
       <geom name="stone_black_00_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_01" pos="-2.050 -2.300 0.010">
+    <body name="stone_black_01" pos="-2.045 -2.300 0.010">
       <freejoint name="stone_black_01_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_01_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_02" pos="-2.100 -2.300 0.010">
+    <body name="stone_black_02" pos="-2.090 -2.300 0.010">
       <freejoint name="stone_black_02_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_02_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_03" pos="-2.150 -2.300 0.010">
+    <body name="stone_black_03" pos="-2.135 -2.300 0.010">
       <freejoint name="stone_black_03_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_03_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_04" pos="-2.200 -2.300 0.010">
+    <body name="stone_black_04" pos="-2.180 -2.300 0.010">
       <freejoint name="stone_black_04_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_04_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_05" pos="-2.250 -2.300 0.010">
+    <body name="stone_black_05" pos="-2.225 -2.300 0.010">
       <freejoint name="stone_black_05_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_05_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_06" pos="-2.300 -2.300 0.010">
+    <body name="stone_black_06" pos="-2.270 -2.300 0.010">
       <freejoint name="stone_black_06_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_06_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_07" pos="-2.350 -2.300 0.010">
+    <body name="stone_black_07" pos="-2.315 -2.300 0.010">
       <freejoint name="stone_black_07_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_07_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_08" pos="-2.400 -2.300 0.010">
+    <body name="stone_black_08" pos="-2.360 -2.300 0.010">
       <freejoint name="stone_black_08_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_08_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_09" pos="-2.450 -2.300 0.010">
+    <body name="stone_black_09" pos="-2.405 -2.300 0.010">
       <freejoint name="stone_black_09_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_09_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_10" pos="-2.500 -2.300 0.010">
+    <body name="stone_black_10" pos="-2.450 -2.300 0.010">
       <freejoint name="stone_black_10_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_10_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_11" pos="-2.550 -2.300 0.010">
+    <body name="stone_black_11" pos="-2.495 -2.300 0.010">
       <freejoint name="stone_black_11_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_11_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_12" pos="-2.600 -2.300 0.010">
+    <body name="stone_black_12" pos="-2.540 -2.300 0.010">
       <freejoint name="stone_black_12_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_12_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_13" pos="-2.650 -2.300 0.010">
+    <body name="stone_black_13" pos="-2.585 -2.300 0.010">
       <freejoint name="stone_black_13_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_13_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_14" pos="-2.700 -2.300 0.010">
+    <body name="stone_black_14" pos="-2.630 -2.300 0.010">
       <freejoint name="stone_black_14_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_14_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_15" pos="-2.750 -2.300 0.010">
+    <body name="stone_black_15" pos="-2.675 -2.300 0.010">
       <freejoint name="stone_black_15_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_15_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_16" pos="-2.800 -2.300 0.010">
+    <body name="stone_black_16" pos="-2.720 -2.300 0.010">
       <freejoint name="stone_black_16_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_16_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_17" pos="-2.850 -2.300 0.010">
+    <body name="stone_black_17" pos="-2.765 -2.300 0.010">
       <freejoint name="stone_black_17_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_17_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_18" pos="-2.900 -2.300 0.010">
+    <body name="stone_black_18" pos="-2.810 -2.300 0.010">
       <freejoint name="stone_black_18_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_18_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_black_19" pos="-2.950 -2.300 0.010">
+    <body name="stone_black_19" pos="-2.855 -2.300 0.010">
       <freejoint name="stone_black_19_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_black_19_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_20" pos="-2.900 -2.300 0.010">
+      <freejoint name="stone_black_20_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_20_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_21" pos="-2.945 -2.300 0.010">
+      <freejoint name="stone_black_21_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_21_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_22" pos="-2.990 -2.300 0.010">
+      <freejoint name="stone_black_22_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_22_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_23" pos="-3.035 -2.300 0.010">
+      <freejoint name="stone_black_23_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_23_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_24" pos="-3.080 -2.300 0.010">
+      <freejoint name="stone_black_24_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_24_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_25" pos="-3.125 -2.300 0.010">
+      <freejoint name="stone_black_25_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_25_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_26" pos="-3.170 -2.300 0.010">
+      <freejoint name="stone_black_26_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_26_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_27" pos="-3.215 -2.300 0.010">
+      <freejoint name="stone_black_27_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_27_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_28" pos="-3.260 -2.300 0.010">
+      <freejoint name="stone_black_28_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_28_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_29" pos="-3.305 -2.300 0.010">
+      <freejoint name="stone_black_29_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_29_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_30" pos="-3.350 -2.300 0.010">
+      <freejoint name="stone_black_30_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_30_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_31" pos="-3.395 -2.300 0.010">
+      <freejoint name="stone_black_31_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_31_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_32" pos="-3.440 -2.300 0.010">
+      <freejoint name="stone_black_32_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_32_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_33" pos="-3.485 -2.300 0.010">
+      <freejoint name="stone_black_33_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_33_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_34" pos="-3.530 -2.300 0.010">
+      <freejoint name="stone_black_34_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_34_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_35" pos="-3.575 -2.300 0.010">
+      <freejoint name="stone_black_35_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_35_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_36" pos="-3.620 -2.300 0.010">
+      <freejoint name="stone_black_36_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_36_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_37" pos="-3.665 -2.300 0.010">
+      <freejoint name="stone_black_37_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_37_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_38" pos="-3.710 -2.300 0.010">
+      <freejoint name="stone_black_38_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_38_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_39" pos="-3.755 -2.300 0.010">
+      <freejoint name="stone_black_39_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_39_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_40" pos="-3.800 -2.300 0.010">
+      <freejoint name="stone_black_40_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_40_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_41" pos="-3.845 -2.300 0.010">
+      <freejoint name="stone_black_41_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_41_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_42" pos="-3.890 -2.300 0.010">
+      <freejoint name="stone_black_42_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_42_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_43" pos="-3.935 -2.300 0.010">
+      <freejoint name="stone_black_43_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_43_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_44" pos="-3.980 -2.300 0.010">
+      <freejoint name="stone_black_44_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_44_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_45" pos="-4.025 -2.300 0.010">
+      <freejoint name="stone_black_45_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_45_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_46" pos="-4.070 -2.300 0.010">
+      <freejoint name="stone_black_46_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_46_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_47" pos="-4.115 -2.300 0.010">
+      <freejoint name="stone_black_47_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_47_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_48" pos="-4.160 -2.300 0.010">
+      <freejoint name="stone_black_48_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_48_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_49" pos="-4.205 -2.300 0.010">
+      <freejoint name="stone_black_49_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_49_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_50" pos="-4.250 -2.300 0.010">
+      <freejoint name="stone_black_50_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_50_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_51" pos="-4.295 -2.300 0.010">
+      <freejoint name="stone_black_51_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_51_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_52" pos="-4.340 -2.300 0.010">
+      <freejoint name="stone_black_52_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_52_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_53" pos="-4.385 -2.300 0.010">
+      <freejoint name="stone_black_53_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_53_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_54" pos="-4.430 -2.300 0.010">
+      <freejoint name="stone_black_54_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_54_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_55" pos="-4.475 -2.300 0.010">
+      <freejoint name="stone_black_55_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_55_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_56" pos="-4.520 -2.300 0.010">
+      <freejoint name="stone_black_56_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_56_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_57" pos="-4.565 -2.300 0.010">
+      <freejoint name="stone_black_57_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_57_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_58" pos="-4.610 -2.300 0.010">
+      <freejoint name="stone_black_58_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_58_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_black_59" pos="-4.655 -2.300 0.010">
+      <freejoint name="stone_black_59_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_black_59_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.08 0.09 0.11 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
     <body name="stone_white_00" pos="-2.000 -2.450 0.010">
@@ -218,118 +461,358 @@
       <geom name="stone_white_00_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_01" pos="-2.050 -2.450 0.010">
+    <body name="stone_white_01" pos="-2.045 -2.450 0.010">
       <freejoint name="stone_white_01_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_01_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_02" pos="-2.100 -2.450 0.010">
+    <body name="stone_white_02" pos="-2.090 -2.450 0.010">
       <freejoint name="stone_white_02_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_02_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_03" pos="-2.150 -2.450 0.010">
+    <body name="stone_white_03" pos="-2.135 -2.450 0.010">
       <freejoint name="stone_white_03_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_03_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_04" pos="-2.200 -2.450 0.010">
+    <body name="stone_white_04" pos="-2.180 -2.450 0.010">
       <freejoint name="stone_white_04_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_04_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_05" pos="-2.250 -2.450 0.010">
+    <body name="stone_white_05" pos="-2.225 -2.450 0.010">
       <freejoint name="stone_white_05_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_05_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_06" pos="-2.300 -2.450 0.010">
+    <body name="stone_white_06" pos="-2.270 -2.450 0.010">
       <freejoint name="stone_white_06_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_06_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_07" pos="-2.350 -2.450 0.010">
+    <body name="stone_white_07" pos="-2.315 -2.450 0.010">
       <freejoint name="stone_white_07_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_07_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_08" pos="-2.400 -2.450 0.010">
+    <body name="stone_white_08" pos="-2.360 -2.450 0.010">
       <freejoint name="stone_white_08_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_08_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_09" pos="-2.450 -2.450 0.010">
+    <body name="stone_white_09" pos="-2.405 -2.450 0.010">
       <freejoint name="stone_white_09_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_09_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_10" pos="-2.500 -2.450 0.010">
+    <body name="stone_white_10" pos="-2.450 -2.450 0.010">
       <freejoint name="stone_white_10_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_10_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_11" pos="-2.550 -2.450 0.010">
+    <body name="stone_white_11" pos="-2.495 -2.450 0.010">
       <freejoint name="stone_white_11_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_11_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_12" pos="-2.600 -2.450 0.010">
+    <body name="stone_white_12" pos="-2.540 -2.450 0.010">
       <freejoint name="stone_white_12_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_12_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_13" pos="-2.650 -2.450 0.010">
+    <body name="stone_white_13" pos="-2.585 -2.450 0.010">
       <freejoint name="stone_white_13_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_13_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_14" pos="-2.700 -2.450 0.010">
+    <body name="stone_white_14" pos="-2.630 -2.450 0.010">
       <freejoint name="stone_white_14_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_14_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_15" pos="-2.750 -2.450 0.010">
+    <body name="stone_white_15" pos="-2.675 -2.450 0.010">
       <freejoint name="stone_white_15_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_15_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_16" pos="-2.800 -2.450 0.010">
+    <body name="stone_white_16" pos="-2.720 -2.450 0.010">
       <freejoint name="stone_white_16_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_16_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_17" pos="-2.850 -2.450 0.010">
+    <body name="stone_white_17" pos="-2.765 -2.450 0.010">
       <freejoint name="stone_white_17_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_17_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_18" pos="-2.900 -2.450 0.010">
+    <body name="stone_white_18" pos="-2.810 -2.450 0.010">
       <freejoint name="stone_white_18_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_18_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
-    <body name="stone_white_19" pos="-2.950 -2.450 0.010">
+    <body name="stone_white_19" pos="-2.855 -2.450 0.010">
       <freejoint name="stone_white_19_joint"/>
       <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
       <geom name="stone_white_19_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_20" pos="-2.900 -2.450 0.010">
+      <freejoint name="stone_white_20_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_20_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_21" pos="-2.945 -2.450 0.010">
+      <freejoint name="stone_white_21_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_21_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_22" pos="-2.990 -2.450 0.010">
+      <freejoint name="stone_white_22_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_22_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_23" pos="-3.035 -2.450 0.010">
+      <freejoint name="stone_white_23_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_23_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_24" pos="-3.080 -2.450 0.010">
+      <freejoint name="stone_white_24_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_24_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_25" pos="-3.125 -2.450 0.010">
+      <freejoint name="stone_white_25_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_25_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_26" pos="-3.170 -2.450 0.010">
+      <freejoint name="stone_white_26_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_26_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_27" pos="-3.215 -2.450 0.010">
+      <freejoint name="stone_white_27_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_27_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_28" pos="-3.260 -2.450 0.010">
+      <freejoint name="stone_white_28_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_28_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_29" pos="-3.305 -2.450 0.010">
+      <freejoint name="stone_white_29_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_29_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_30" pos="-3.350 -2.450 0.010">
+      <freejoint name="stone_white_30_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_30_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_31" pos="-3.395 -2.450 0.010">
+      <freejoint name="stone_white_31_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_31_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_32" pos="-3.440 -2.450 0.010">
+      <freejoint name="stone_white_32_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_32_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_33" pos="-3.485 -2.450 0.010">
+      <freejoint name="stone_white_33_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_33_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_34" pos="-3.530 -2.450 0.010">
+      <freejoint name="stone_white_34_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_34_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_35" pos="-3.575 -2.450 0.010">
+      <freejoint name="stone_white_35_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_35_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_36" pos="-3.620 -2.450 0.010">
+      <freejoint name="stone_white_36_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_36_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_37" pos="-3.665 -2.450 0.010">
+      <freejoint name="stone_white_37_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_37_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_38" pos="-3.710 -2.450 0.010">
+      <freejoint name="stone_white_38_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_38_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_39" pos="-3.755 -2.450 0.010">
+      <freejoint name="stone_white_39_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_39_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_40" pos="-3.800 -2.450 0.010">
+      <freejoint name="stone_white_40_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_40_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_41" pos="-3.845 -2.450 0.010">
+      <freejoint name="stone_white_41_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_41_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_42" pos="-3.890 -2.450 0.010">
+      <freejoint name="stone_white_42_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_42_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_43" pos="-3.935 -2.450 0.010">
+      <freejoint name="stone_white_43_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_43_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_44" pos="-3.980 -2.450 0.010">
+      <freejoint name="stone_white_44_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_44_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_45" pos="-4.025 -2.450 0.010">
+      <freejoint name="stone_white_45_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_45_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_46" pos="-4.070 -2.450 0.010">
+      <freejoint name="stone_white_46_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_46_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_47" pos="-4.115 -2.450 0.010">
+      <freejoint name="stone_white_47_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_47_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_48" pos="-4.160 -2.450 0.010">
+      <freejoint name="stone_white_48_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_48_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_49" pos="-4.205 -2.450 0.010">
+      <freejoint name="stone_white_49_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_49_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_50" pos="-4.250 -2.450 0.010">
+      <freejoint name="stone_white_50_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_50_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_51" pos="-4.295 -2.450 0.010">
+      <freejoint name="stone_white_51_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_51_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_52" pos="-4.340 -2.450 0.010">
+      <freejoint name="stone_white_52_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_52_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_53" pos="-4.385 -2.450 0.010">
+      <freejoint name="stone_white_53_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_53_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_54" pos="-4.430 -2.450 0.010">
+      <freejoint name="stone_white_54_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_54_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_55" pos="-4.475 -2.450 0.010">
+      <freejoint name="stone_white_55_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_55_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_56" pos="-4.520 -2.450 0.010">
+      <freejoint name="stone_white_56_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_56_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_57" pos="-4.565 -2.450 0.010">
+      <freejoint name="stone_white_57_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_57_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_58" pos="-4.610 -2.450 0.010">
+      <freejoint name="stone_white_58_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_58_geom" type="cylinder" size="0.009 0.0035"
+            rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
+    </body>
+    <body name="stone_white_59" pos="-4.655 -2.450 0.010">
+      <freejoint name="stone_white_59_joint"/>
+      <inertial pos="0 0 0" mass="0.025" diaginertia="3.0e-6 3.0e-6 4.5e-6"/>
+      <geom name="stone_white_59_geom" type="cylinder" size="0.009 0.0035"
             rgba="0.96 0.97 0.99 1.0" condim="4" friction="1.6 0.04 0.004" solimp="0.96 0.995 0.001" solref="0.006 1"/>
     </body>
 
